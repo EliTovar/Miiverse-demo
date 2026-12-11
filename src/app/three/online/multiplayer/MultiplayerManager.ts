@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Socket } from 'socket.io-client';
 import { CharacterController, AnimationName } from '../characters/character-controller';
 import { loadCharacter } from '../loaders/character-loader';
-import { loadSavedAppearance } from '../loaders/mii-appearance-storage';
+import { loadSavedAppearance, parseAppearance } from '../loaders/mii-appearance-storage';
 import { isDevMode } from '@angular/core';
 import { disposePlayableMii, loadPlayableMii, PlayableMii } from '../loaders/playable-mii';
 import { InputGate } from '../characters/InputGate';
@@ -17,6 +17,13 @@ interface NetworkPlayer {
   rotation: { y: number };
   animation?: AnimationName;
   avatar?: PlayableMii;
+  /** Mii del editor por piezas guardado en la cuenta (se usa si no hay `avatar`). */
+  appearance?: unknown;
+}
+
+/** Identifica el aspecto de un jugador para saber si hay que volver a cargar su modelo. */
+function lookKey(player: NetworkPlayer): string {
+  return JSON.stringify([player.avatar ?? null, player.appearance ?? null]);
 }
 
 interface RemotePlayer {
@@ -40,6 +47,7 @@ export class MultiplayerManager {
   private initialLocalPosition?: THREE.Vector3;
   private initialLocalRotationY?: number;
   private localAvatar?: PlayableMii;
+  private localAppearance?: unknown;
   private spawningLocal = false;
 
   private resolveSync!: () => void;
@@ -87,6 +95,7 @@ export class MultiplayerManager {
           this.initialLocalPosition = new THREE.Vector3(p.position.x, p.position.y, p.position.z);
           this.initialLocalRotationY = p.rotation.y;
           this.localAvatar = p.avatar;
+          this.localAppearance = p.appearance;
           this.resolveSync();
           return;
         }
@@ -102,8 +111,10 @@ export class MultiplayerManager {
     });
 
     this.socket.on('player-avatar-changed', (player: NetworkPlayer) => {
-      if (player.id === this.socket.id) this.localAvatar = player.avatar;
-      else void this.addRemotePlayer(player);
+      if (player.id === this.socket.id) {
+        this.localAvatar = player.avatar;
+        this.localAppearance = player.appearance;
+      } else void this.addRemotePlayer(player);
     });
 
     this.socket.on('player-left', (id: string) => {
@@ -145,6 +156,7 @@ export class MultiplayerManager {
     if (this.mode === mode) return;
     this.mode = mode;
     this.localAvatar = undefined;
+    this.localAppearance = undefined;
     this.initialLocalPosition = undefined;
     this.initialLocalRotationY = undefined;
     this.resolveSync();
@@ -173,7 +185,7 @@ export class MultiplayerManager {
     console.log('🚀 Escena iniciada');
     try {
       const { model, animations } = await loadPlayableMii(this.localAvatar)
-        ?? await loadCharacter(isDevMode() ? null : loadSavedAppearance());
+        ?? await loadCharacter(isDevMode() ? null : parseAppearance(this.localAppearance) ?? loadSavedAppearance());
       if (this.disposed || this.mode !== 'player') {
         disposePlayableMii(model);
         return;
@@ -238,6 +250,7 @@ export class MultiplayerManager {
 
     this.mode = 'spectator';
     this.localAvatar = undefined;
+    this.localAppearance = undefined;
     this.initialLocalPosition = undefined;
     this.initialLocalRotationY = undefined;
   }
@@ -268,15 +281,16 @@ export class MultiplayerManager {
     if (this.disposed || player.id === this.socket.id) return;
     const id = player.id;
     this.requestedAvatars.set(id, player);
-    const avatarKey = JSON.stringify(player.avatar ?? null);
+    const avatarKey = lookKey(player);
     if (this.remotePlayers.get(id)?.avatarKey === avatarKey || this.loadingRemotes.has(id)) return;
 
     const request = Symbol();
     this.loadingRemotes.set(id, request);
     try {
-      const { model, animations } = await loadPlayableMii(player.avatar) ?? await loadCharacter();
+      const { model, animations } = await loadPlayableMii(player.avatar)
+        ?? await loadCharacter(parseAppearance(player.appearance));
       const requested = this.requestedAvatars.get(id);
-      if (this.loadingRemotes.get(id) !== request || !requested || JSON.stringify(requested.avatar ?? null) !== avatarKey) {
+      if (this.loadingRemotes.get(id) !== request || !requested || lookKey(requested) !== avatarKey) {
         disposePlayableMii(model);
         return;
       }
@@ -314,7 +328,7 @@ export class MultiplayerManager {
       if (this.loadingRemotes.get(id) === request) {
         this.loadingRemotes.delete(id);
         const next = this.requestedAvatars.get(id);
-        if (next && JSON.stringify(next.avatar ?? null) !== avatarKey) void this.addRemotePlayer(next);
+        if (next && lookKey(next) !== avatarKey) void this.addRemotePlayer(next);
       }
     }
   }

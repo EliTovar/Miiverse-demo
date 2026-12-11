@@ -146,10 +146,10 @@
     @if (loadError()) {
       <p class="mii-error">No se pudo cargar o guardar el Mii. Recarga la página e inténtalo de nuevo.</p>
     }
-    <p class="mii-hint">Tu Mii se usa al entrar al Mundo 3D. Por ahora se guarda solo en este navegador.</p>
-    <button type="button" class="mii-secondary" [disabled]="saved()" (click)="reset()">Deshacer cambios</button>
-    <button type="button" class="mii-primary" [disabled]="saved()" (click)="save()">
-      {{ saved() ? 'Guardado' : 'Guardar Mii' }}
+    <p class="mii-hint">Tu Mii se guarda en tu cuenta y los demás jugadores lo ven en el Mundo 3D.</p>
+    <button type="button" class="mii-secondary" [disabled]="saved() || saving()" (click)="reset()">Deshacer cambios</button>
+    <button type="button" class="mii-primary" [disabled]="saved() || saving()" (click)="save()">
+      {{ saving() ? 'Guardando…' : saved() ? 'Guardado' : 'Guardar Mii' }}
     </button>
   </div>
 </div>

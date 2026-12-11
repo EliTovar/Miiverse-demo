@@ -1,10 +1,12 @@
 import { ADJUSTABLE, AdjustablePart, Adjustments, DEFAULT_APPEARANCE, MII_CATALOG, MiiAppearance, MiiColors } from './mii-appearance';
 
 /*
- * Guarda la apariencia del Mii en el navegador (localStorage).
+ * Apariencia del Mii por piezas: validación y la copia antigua del navegador.
  *
- * Es temporal: más adelante se guardará en el backend para que los demás
- * jugadores vean tu Mii. Por ahora es una por navegador (no por usuario).
+ * Desde que existe `/users/me/appearance` el Mii se guarda en la cuenta.
+ * localStorage solo conserva el Mii hecho antes de ese cambio: el editor lo
+ * muestra para que el usuario lo suba a su cuenta, y el Mundo 3D lo usa si la
+ * cuenta todavía no tiene Mii.
  */
 
 const STORAGE_KEY = 'mii-appearance';
@@ -47,7 +49,7 @@ function pickColors(value: unknown): MiiColors {
   return colors;
 }
 
-/** Valida cada campo: lo que viene de localStorage no es de fiar. */
+/** Valida cada campo: lo que viene de localStorage o de la red no es de fiar. */
 function sanitize(raw: unknown): MiiAppearance {
   const data = (raw ?? {}) as Partial<Record<keyof MiiAppearance, unknown>>;
   const d = DEFAULT_APPEARANCE;
@@ -74,6 +76,15 @@ function sanitize(raw: unknown): MiiAppearance {
   };
 }
 
+/**
+ * Apariencia válida a partir de datos externos (backend, otros jugadores), o
+ * `null` si no hay ninguna. Las piezas que no existan se cambian por las de
+ * por defecto.
+ */
+export function parseAppearance(raw: unknown): MiiAppearance | null {
+  return typeof raw === 'object' && raw !== null ? sanitize(raw) : null;
+}
+
 /** Apariencia guardada, o `null` si el usuario todavía no ha creado su Mii (se usa el maniquí). */
 export function loadSavedAppearance(): MiiAppearance | null {
   try {
@@ -82,8 +93,4 @@ export function loadSavedAppearance(): MiiAppearance | null {
   } catch {
     return null; // JSON roto o almacenamiento bloqueado: maniquí
   }
-}
-
-export function saveAppearance(appearance: MiiAppearance): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitize(appearance)));
 }

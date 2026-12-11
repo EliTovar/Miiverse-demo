@@ -1,6 +1,9 @@
-import { ChangeDetectionStrategy, Component, ElementRef, NgZone, OnDestroy, AfterViewInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, NgZone, OnDestroy, AfterViewInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ADJUSTABLE, AdjustablePart, BASE_MIIS, MiiAppearance, MiiColors, Slider, adjustment } from '../../../three/online/loaders/mii-appearance';
-import { loadSavedAppearance, saveAppearance } from '../../../three/online/loaders/mii-appearance-storage';
+import { loadSavedAppearance, parseAppearance } from '../../../three/online/loaders/mii-appearance-storage';
+import { API_CONFIG } from '../../../core/config/api.config';
 import { facePartThumbnail } from '../../../three/online/loaders/mii-face';
 import { CATEGORIES, Category, OptionGroup, PartField, SLIDER_LABELS } from './mii-editor-config';
 import { MiiPreview } from './mii-preview';
@@ -12,7 +15,9 @@ type EditorSection = 'parts' | 'color' | 'adjust';
  * Página "Mi Mii" (estilo editor de Mii de Switch):
  * 1. Si aún no tienes Mii, eliges con cuál empezar.
  * 2. Eliges una categoría (Cara, Peinado, Ojos…) y cambias piezas y colores.
- * 3. "Listo" lo guarda en el navegador; se usa al entrar al Mundo 3D.
+ * 3. "Guardar Mii" lo guarda en tu cuenta; los demás jugadores lo ven al
+ *    entrar al Mundo 3D. Un Mii hecho antes en este navegador se muestra
+ *    hasta que lo guardes en la cuenta.
  */
 @Component({
   selector: 'app-mii-editor',
@@ -23,6 +28,9 @@ type EditorSection = 'parts' | 'color' | 'adjust';
 })
 export class MiiEditor implements AfterViewInit, OnDestroy {
   private zone = inject(NgZone);
+  private http = inject(HttpClient);
+  private destroyRef = inject(DestroyRef);
+  private readonly endpoint = `${API_CONFIG.BASE_URL}/users/me/appearance`;
   private preview?: MiiPreview;
   private savedAppearance = loadSavedAppearance();
 
@@ -49,6 +57,7 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
   is3d = signal(true);
   rotation = signal(0);
   loadError = signal(false);
+  saving = signal(false);
   /** Miniaturas de ojos, cejas, bocas y bigotes (se dibujan con el color actual). */
   private faceThumbs = signal<Record<string, string>>({}); // "eyes/004" → data URL
   private faceThumbColors = new Map<string, string>(); // con qué color se dibujó cada una
@@ -59,6 +68,34 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
       this.preview = new MiiPreview(this.previewHost.nativeElement);
     });
     if (!this.choosingBase()) this.refreshPreview();
+    this.loadAccountAppearance();
+  }
+
+  /**
+   * Trae el Mii guardado en la cuenta. Mientras llega se muestra el que haya
+   * en el navegador (versión anterior, solo local). Si la cuenta aún no tiene Mii pero el navegador sí (versión
+   * anterior), se deja "Guardar Mii" activo para subirlo.
+   */
+  private loadAccountAppearance() {
+    const initial = this.appearance();
+    this.http.get<{ appearance: unknown }>(this.endpoint)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ appearance }) => {
+          if (this.appearance() !== initial) return; // el usuario ya empezó a editar
+          const account = parseAppearance(appearance);
+          if (!account) {
+            if (this.savedAppearance) this.saved.set(false);
+            return;
+          }
+          this.savedAppearance = account;
+          this.choosingBase.set(false);
+          this.appearance.set(account);
+          this.saved.set(true);
+          this.refreshPreview();
+        },
+        error: () => this.loadError.set(true),
+      });
   }
 
   ngOnDestroy(): void {
@@ -154,13 +191,22 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
   }
 
   save() {
-    try {
-      saveAppearance(this.appearance());
-      this.savedAppearance = this.appearance();
-      this.saved.set(true);
-    } catch {
-      this.loadError.set(true); // localStorage lleno o bloqueado
-    }
+    const appearance = this.appearance();
+    this.saving.set(true);
+    this.loadError.set(false);
+    this.http.put<{ appearance: unknown }>(this.endpoint, appearance)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.savedAppearance = appearance;
+          if (this.appearance() === appearance) this.saved.set(true);
+        },
+        error: () => {
+          this.saving.set(false);
+          this.loadError.set(true);
+        },
+      });
   }
 
   reset() {
