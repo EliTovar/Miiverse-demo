@@ -4,7 +4,8 @@ import { Socket } from 'socket.io-client';
 import { CharacterController, AnimationName } from '../characters/character-controller';
 import { loadCharacter } from '../loaders/character-loader';
 import { loadSavedAppearance } from '../loaders/mii-appearance-storage';
-import { disposePlayableMii, loadPlayableMii, loadSavedPlayableMii, PlayableMii } from '../loaders/playable-mii';
+import { isDevMode } from '@angular/core';
+import { disposePlayableMii, loadPlayableMii, PlayableMii } from '../loaders/playable-mii';
 import { InputGate } from '../characters/InputGate';
 
 type ClientMode = 'spectator' | 'player';
@@ -38,6 +39,8 @@ export class MultiplayerManager {
   localPlayer?: THREE.Group;
   private initialLocalPosition?: THREE.Vector3;
   private initialLocalRotationY?: number;
+  private localAvatar?: PlayableMii;
+  private spawningLocal = false;
 
   private resolveSync!: () => void;
   private syncPromise: Promise<void>;
@@ -64,11 +67,7 @@ export class MultiplayerManager {
     this.scene = scene;
     this.mode = mode;
 
-    this.syncPromise = new Promise((res) => {
-      this.resolveSync = res;
-      // Seguridad: timeout de 1s para no bloquear el spawn si falla la red
-      setTimeout(res, 1000);
-    });
+    this.syncPromise = this.waitForPlayer();
 
     this.registerEvents();
 
@@ -87,12 +86,13 @@ export class MultiplayerManager {
           // Capturar posición inicial desde persistencia del servidor
           this.initialLocalPosition = new THREE.Vector3(p.position.x, p.position.y, p.position.z);
           this.initialLocalRotationY = p.rotation.y;
-          this.socket.emit('set-player-avatar', loadSavedPlayableMii() ?? null);
+          this.localAvatar = p.avatar;
+          this.resolveSync();
           return;
         }
         this.addRemotePlayer(p);
       });
-      this.resolveSync();
+      if (this.mode === 'spectator') this.resolveSync();
     });
 
     this.socket.on('player-joined', (player: NetworkPlayer) => {
@@ -101,7 +101,10 @@ export class MultiplayerManager {
       this.addRemotePlayer(player);
     });
 
-    this.socket.on('player-avatar-changed', (player: NetworkPlayer) => this.addRemotePlayer(player));
+    this.socket.on('player-avatar-changed', (player: NetworkPlayer) => {
+      if (player.id === this.socket.id) this.localAvatar = player.avatar;
+      else void this.addRemotePlayer(player);
+    });
 
     this.socket.on('player-left', (id: string) => {
       if (id === this.socket.id) {
@@ -128,8 +131,27 @@ export class MultiplayerManager {
     });
   }
 
+  private waitForPlayer() {
+    return new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, 3000);
+      this.resolveSync = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
   setMode(mode: ClientMode) {
+    if (this.mode === mode) return;
     this.mode = mode;
+    this.localAvatar = undefined;
+    this.initialLocalPosition = undefined;
+    this.initialLocalRotationY = undefined;
+    this.resolveSync();
+    if (mode === 'player') {
+      this.syncPromise = this.waitForPlayer();
+      this.socket.emit('request-current-players');
+    }
   }
 
   /* =========================
@@ -138,21 +160,20 @@ export class MultiplayerManager {
 
   async spawnLocalPlayer() {
     if (this.mode !== 'player') return;
-    if (this.localPlayer || this.localController) {
+    if (this.localPlayer || this.localController || this.spawningLocal) {
       console.warn('⚠️ Local player already spawned, skipping...');
       return;
     }
 
     InputGate.enabled = true;
+    this.spawningLocal = true;
 
-    // 🔥 ESPERAR A LOS DATOS DEL SERVIDOR (o al timeout de 1s)
     await this.syncPromise;
 
     console.log('🚀 Escena iniciada');
     try {
-      // Tu Mii usa la apariencia guardada en el navegador (los demás jugadores aún ven el Mii por defecto).
-      const avatar = loadSavedPlayableMii();
-      const { model, animations } = await loadPlayableMii(avatar) ?? await loadCharacter(loadSavedAppearance());
+      const { model, animations } = await loadPlayableMii(this.localAvatar)
+        ?? await loadCharacter(isDevMode() ? null : loadSavedAppearance());
       if (this.disposed || this.mode !== 'player') {
         disposePlayableMii(model);
         return;
@@ -180,6 +201,8 @@ export class MultiplayerManager {
       );
     } catch (e) {
       console.error('❌ No se pudo cargar el personaje', e);
+    } finally {
+      this.spawningLocal = false;
     }
   }
 
@@ -214,6 +237,9 @@ export class MultiplayerManager {
     this.socket.off('player-posted');
 
     this.mode = 'spectator';
+    this.localAvatar = undefined;
+    this.initialLocalPosition = undefined;
+    this.initialLocalRotationY = undefined;
   }
 
   public disposeLocalPlayer() {

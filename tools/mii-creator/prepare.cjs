@@ -51,7 +51,10 @@ for (const file of ['dist/main.js', 'dist/worker.js', 'dist/helper.js', 'dist/po
     script = script.slice(0, start) + menu + '\n' + renderer + script.slice(end);
     script = script.replace('if (searchParams.has("data")) {', 'if (searchParams.has("miiverse-renderer")) {\n      startMiiverseModelRenderer();\n    } else if (searchParams.has("data")) {');
     script = script.replace('callback: () => miiCreateDialog()\n  });\n  const genderMaleButton', 'callback: () => {}\n  });\n  const genderMaleButton');
-    script = script.replace('await import_localforage7.default.setItem(await newMiiId(), m2);', 'await saveMiiverseMii(await newMiiId(), m2);');
+    script = script.replace(
+      'await import_localforage7.default.setItem(await newMiiId(), m2);\n        await pushToServer();',
+      'await saveMiiverseMii(m2);',
+    );
     script = script.replace('assignMaterial(bodyM, "m");', 'await assignMaterial(bodyM, "m");')
       .replace('assignMaterial(bodyF, "f");', 'await assignMaterial(bodyF, "f");');
   }

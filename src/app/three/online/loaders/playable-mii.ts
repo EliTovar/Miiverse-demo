@@ -19,17 +19,6 @@ function canRenderMii(): boolean {
   return isDevMode();
 }
 
-export function loadSavedPlayableMii(): PlayableMii | undefined {
-  if (!canRenderMii()) return;
-  try {
-    const appearance: unknown = JSON.parse(localStorage.getItem('miiverse-playable-mii') ?? 'null');
-    if (isPlayableMii(appearance)) return appearance;
-  } catch (error) {
-    console.warn('No se pudo leer la apariencia de Mi Mii.', error);
-  }
-  return undefined;
-}
-
 const loader = new GLTFLoader();
 const models = new Map<string, Promise<ArrayBuffer>>();
 let rendering: Promise<unknown> = Promise.resolve();

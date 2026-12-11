@@ -2,7 +2,7 @@
 
 En el frontend local de desarrollo, **Mi Mii** (`/social/mii`) abre directamente el editor del repositorio de AnonymousUser98. Angular sirve el editor, sus modelos, texturas, audio y WASM en `/mii-creator/`, desde el mismo host y puerto que Miiverse. El backend usa su arranque habitual.
 
-`Miiverse-demo-frontend-mii-creator` es el directorio de trabajo (`git worktree`) de la rama local `integracion/mii-creator`. Comparte el repositorio con `Miiverse-demo-frontend`, donde sigue abierta la rama `desarrollo`. Para probar esta integración, arranca el frontend desde el directorio de la rama de integración.
+El editor forma parte de `Miiverse-demo-frontend` en la rama `desarrollo`. Se ejecuta con el frontend Angular y el backend Nest de Miiverse.
 
 ## Arranque
 
@@ -12,11 +12,12 @@ En el frontend local de desarrollo, **Mi Mii** (`/social/mii`) abre directamente
 
 ## Uso
 
-- **Crear desde cero** abre las plantillas **Male** y **Female**. **Editar mi Mii** aparece cuando hay un Mii guardado y abre el último de la biblioteca local. **Save & Exit** guarda el resultado y lo activa para la próxima entrada a la plaza. Salir sin guardar conserva el personaje activo anterior.
-- Para ver los Miis de otros jugadores, usa el frontend de desarrollo integrado y el backend actualizado de Miiverse. El backend comparte solo los rasgos del Mii en Socket.IO. Cada navegador construye el modelo, y PostgreSQL sigue guardando únicamente los datos habituales del jugador.
+- **Crear desde cero** abre las plantillas **Male** y **Female**. **Editar mi Mii** abre el personaje guardado en tu cuenta. **Save & Exit** guarda el Mii en PostgreSQL y lo activa para la plaza. Salir sin guardar conserva la versión anterior.
+- Si todavía no tienes un Mii en tu cuenta y hay uno de la versión anterior en el navegador, puedes abrirlo tras confirmar. Queda asociado a tu cuenta al guardarlo.
+- Al entrar a la plaza, Socket.IO entrega la apariencia del jugador con su posición. Los demás clientes de desarrollo reconstruyen el personaje con los mismos recursos. Un guardado también actualiza la apariencia que ven los demás si el jugador sigue conectado.
 
 ## Mantenimiento
 
 - `prepare.cjs` conserva el paquete original y genera una copia local en `runtime/` con rutas relativas, una política que limita las conexiones a recursos del propio frontend y dos ajustes al bundle para inicializar el rostro y el audio. Las dos carpetas están ignoradas por Git. Angular copia `runtime/` únicamente en desarrollo.
-- El editor guarda sus Miis en la biblioteca local del origen de Miiverse. La biblioteca de la versión anterior en el puerto `4201` pertenece a ese origen por separado.
-- `creator-menu.js` adapta la biblioteca y publica la apariencia seleccionada. `creator-model.js` construye una copia animada para la plaza mediante un marco interno en el mismo frontend. El GLB se genera en cada navegador y permanece en memoria. La compilación de producción conserva el editor y el modelo de respaldo de Miiverse.
+- El backend añade `users.mii` al arrancar. El editor accede a los datos con las rutas autenticadas `GET /users/me/mii` y `PUT /users/me/mii`. Socket.IO comparte los rasgos de renderizado con la plaza.
+- `creator-menu.js` conecta el flujo del editor con el guardado por cuenta. `creator-model.js` construye una copia animada para la plaza mediante un marco interno en el mismo frontend. El GLB se genera en cada navegador y permanece en memoria. La compilación de producción conserva el editor y el modelo de respaldo de Miiverse.

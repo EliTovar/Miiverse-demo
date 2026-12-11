@@ -1,33 +1,70 @@
-// Se inserta en el módulo de Mii Creator para reutilizar su editor y su biblioteca local.
-async function Library() {
-  await prepareFFLAsync();
-  await ensureFFLReady();
-  currentShader = await getSetting("shaderType");
-  currentBodyModel = await getSetting("bodyModel");
+// Se inserta en el módulo del editor para mantener la edición y el guardado por cuenta en el mismo flujo.
+let accountMii;
+let unsavedMii;
+let saveError;
+let accountRequestId = 0;
 
-  const existing = (await getAllMiis()).reverse().find(({ mii }) => {
-    try {
-      new Mii(mii).validate();
-      return true;
-    } catch {
-      return false;
+function requestAccountMii(type, mii) {
+  return new Promise((resolve, reject) => {
+    const id = ++accountRequestId;
+    const timer = setTimeout(() => {
+      window.removeEventListener("message", receive);
+      reject(new Error("El editor no pudo comunicarse con Miiverse."));
+    }, 10000);
+
+    function receive(event) {
+      if (event.origin !== location.origin || event.source !== parent
+        || event.data?.type !== "miiverse:account-mii" || event.data.id !== id) return;
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+      if (event.data.error) reject(new Error(event.data.error));
+      else resolve(event.data.mii);
     }
-  });
 
+    window.addEventListener("message", receive);
+    parent.postMessage({ type, id, mii }, location.origin);
+  });
+}
+
+async function Library() {
   const menu = new Html("main").class("miiverse-avatar-menu").appendTo("body");
   shutdown = () => menu.cleanup();
   menu.append(new Html("h1").text("Mi Mii"));
-
-  if (existing) {
-    menu.append(new Html("button").text("Editar mi Mii").on("click", () => {
-      shutdown();
-      new MiiEditor2(0, async (appearance, shouldSave) => {
-        if (shouldSave) await saveMiiverseMii(existing.id, appearance);
-        await Library();
-      }, existing.mii);
-    }));
+  const status = new Html("p").attr({ role: "status" }).text("Cargando tu Mii…").appendTo(menu);
+  try {
+    await prepareFFLAsync();
+    await ensureFFLReady();
+    if (accountMii === undefined) accountMii = await requestAccountMii("miiverse:load-account-mii");
+  } catch (error) {
+    status.text(error.message);
+    menu.append(new Html("button").text("Reintentar").on("click", () => { shutdown(); void Library(); }));
+    return;
   }
 
+  if (saveError) status.text(saveError);
+  else status.cleanup();
+
+  const ownMii = unsavedMii ?? accountMii?.editorData;
+  const localMii = !ownMii && (await getAllMiis()).reverse().find(({ mii }) => {
+    try { new Mii(mii).validate(); return true; }
+    catch { return false; }
+  });
+
+  function edit(appearance) {
+    shutdown();
+    new MiiEditor2(0, async (data, shouldSave) => {
+      if (shouldSave) await saveMiiverseMii(data);
+      await Library();
+    }, appearance);
+  }
+
+  if (ownMii || localMii) {
+    menu.append(new Html("button").text("Editar mi Mii").on("click", () => {
+      if (ownMii) return edit(ownMii);
+      Modal_default.modal("Mii guardado en este navegador", "Si guardas los cambios, este Mii se asociará a tu cuenta actual.", "body",
+        { text: "Continuar", callback: () => edit(localMii.mii) }, { text: "Cancelar" });
+    }));
+  }
   menu.append(new Html("button").text("Crear desde cero").on("click", newFromScratch));
 }
 
@@ -36,11 +73,20 @@ const playableMiiFields = [
   "shoesColor", "clothesType", "wigType", "eyeSclera",
 ];
 
-async function saveMiiverseMii(id, appearance) {
-  await import_localforage12.default.setItem(id, appearance);
+async function saveMiiverseMii(appearance) {
   const mii = new Mii(appearance);
-  localStorage.setItem("miiverse-playable-mii", JSON.stringify({
-    studio: mii.exportHex("studioData"),
-    parts: playableMiiFields.map(field => Number.isInteger(mii[field]) ? mii[field] : -1),
-  }));
+  unsavedMii = appearance;
+  try {
+    accountMii = await requestAccountMii("miiverse:save-account-mii", {
+      editorData: appearance,
+      avatar: {
+        studio: mii.exportHex("studioData"),
+        parts: playableMiiFields.map(field => Number.isInteger(mii[field]) ? mii[field] : -1),
+      },
+    });
+    unsavedMii = undefined;
+    saveError = undefined;
+  } catch (error) {
+    saveError = `${error.message} Vuelve a editar el borrador para guardar.`;
+  }
 }
