@@ -14,7 +14,7 @@ const VIEWS = {
   face: { y: 1.5, half: 0.33 },
   beard: { y: 1.42, half: 0.38 },
   hair: { y: 1.55, half: 0.42 },
-  body: { y: 0.92, half: 0.98 },
+  body: { y: 0.92, half: 1.04 },
   top: { y: 1.0, half: 0.5 },
   bottoms: { y: 0.45, half: 0.42 },
   shoes: { y: 0.1, half: 0.22 },

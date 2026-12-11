@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "scripts": {
     "ng": "ng",
+    "prestart": "npm run mii:prepare",
     "start": "ng serve",
+    "mii:prepare": "node tools/mii-creator/prepare.cjs",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"

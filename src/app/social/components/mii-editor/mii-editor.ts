@@ -6,6 +6,7 @@ import { CATEGORIES, Category, OptionGroup, PartField, SLIDER_LABELS } from './m
 import { MiiPreview } from './mii-preview';
 
 const THUMBS_PATH = 'models/mii-parts/thumbs';
+type EditorSection = 'parts' | 'color' | 'adjust';
 
 /**
  * Página "Mi Mii" (estilo editor de Mii de Switch):
@@ -30,16 +31,23 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
   readonly categories = CATEGORIES;
   readonly sliderLabels = SLIDER_LABELS;
   readonly slidersOf = (part: AdjustablePart): readonly Slider[] => ADJUSTABLE[part];
-  readonly baseMiis = BASE_MIIS.map((_, i) => `${THUMBS_PATH}/base/${i}.webp`);
+  readonly baseMiis = ['Masculino', 'Femenino'].map((label, index) => ({
+    label,
+    image: `${THUMBS_PATH}/base/${index}.webp`,
+  }));
 
   /** Sin Mii guardado se empieza eligiendo un Mii base. */
   choosingBase = signal(this.savedAppearance === null);
   appearance = signal<MiiAppearance>(this.savedAppearance ?? BASE_MIIS[0]);
   activeId = signal(CATEGORIES[0].id);
   active = computed(() => CATEGORIES.find((c) => c.id === this.activeId())!);
+  editingCategory = signal(false);
+  section = signal<EditorSection>('parts');
+  sections = computed(() => this.sectionsFor(this.active()));
   saved = signal(this.savedAppearance !== null);
   /** Vista previa en 3D (gira un poco) o en 2D (de frente y quieta, como una foto). */
   is3d = signal(true);
+  rotation = signal(0);
   loadError = signal(false);
   /** Miniaturas de ojos, cejas, bocas y bigotes (se dibujan con el color actual). */
   private faceThumbs = signal<Record<string, string>>({}); // "eyes/004" → data URL
@@ -49,9 +57,8 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
     // El render 3D va fuera de Angular para no lanzar detección de cambios en cada frame.
     this.zone.runOutsideAngular(() => {
       this.preview = new MiiPreview(this.previewHost.nativeElement);
-      this.preview.focus(this.active().view);
     });
-    this.refreshPreview();
+    if (!this.choosingBase()) this.refreshPreview();
   }
 
   ngOnDestroy(): void {
@@ -61,13 +68,33 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
   startWith(index: number) {
     this.choosingBase.set(false);
     this.update(BASE_MIIS[index]);
-    this.openCategory(CATEGORIES[0]);
+    this.showCategories();
   }
 
   openCategory(category: Category) {
     this.activeId.set(category.id);
+    this.section.set(this.sectionsFor(category)[0].id);
+    this.editingCategory.set(true);
     this.preview?.focus(category.view);
-    this.loadFaceThumbs();
+    if (this.section() === 'parts') this.loadFaceThumbs();
+  }
+
+  showCategories() {
+    this.editingCategory.set(false);
+    this.preview?.focus('body');
+  }
+
+  openSection(section: EditorSection) {
+    this.section.set(section);
+    if (section === 'parts') this.loadFaceThumbs();
+  }
+
+  private sectionsFor(category: Category): { id: EditorSection; label: string }[] {
+    const sections: { id: EditorSection; label: string }[] = [];
+    if (category.groups.length || category.extra === 'hairFlip') sections.push({ id: 'parts', label: 'Piezas' });
+    if (category.colors.length) sections.push({ id: 'color', label: 'Color' });
+    if (category.adjust?.length || category.extra === 'body') sections.push({ id: 'adjust', label: 'Ajustes' });
+    return sections;
   }
 
   thumb(group: OptionGroup, id: string): string {
@@ -86,7 +113,6 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
 
   setColor(field: keyof MiiColors, color: string) {
     this.update({ ...this.appearance(), colors: { ...this.appearance().colors, [field]: color } });
-    this.loadFaceThumbs(); // las miniaturas de la cara usan el color
   }
 
   setBody(field: 'height' | 'weight', event: Event) {
@@ -96,6 +122,11 @@ export class MiiEditor implements AfterViewInit, OnDestroy {
   toggleView() {
     this.is3d.update((value) => !value);
     this.preview?.setMode(this.is3d() ? '3d' : '2d');
+  }
+
+  rotate(degrees: number) {
+    this.rotation.set(degrees);
+    this.preview?.setRotation(degrees);
   }
 
   adjustValue(part: AdjustablePart, slider: Slider): number {

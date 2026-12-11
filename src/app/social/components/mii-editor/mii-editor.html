@@ -1,12 +1,12 @@
 @if (choosingBase()) {
   <section class="mii-start">
-    <h2>¿Con qué Mii quieres empezar?</h2>
-    <p>Elige uno y después cámbiale lo que quieras.</p>
+    <h2>Elige tu plantilla</h2>
+    <p>Tu elección será el punto de partida para personalizar tu Mii.</p>
     <div class="mii-start-options">
-      @for (src of baseMiis; track src; let i = $index) {
+      @for (base of baseMiis; track base.image; let i = $index) {
         <button type="button" class="mii-start-option" (click)="startWith(i)">
-          <img [src]="src" alt="" />
-          <span>Estilo {{ i + 1 }}</span>
+          <img [src]="base.image" alt="" />
+          <span>{{ base.label }}</span>
         </button>
       }
     </div>
@@ -14,100 +14,133 @@
 }
 
 <div class="mii-editor" [hidden]="choosingBase()">
-  <div class="mii-preview" #previewHost aria-label="Vista previa de tu Mii">
-    <button type="button" class="mii-view-toggle" (click)="toggleView()"
-            [attr.aria-label]="is3d() ? 'Ver en 2D' : 'Ver en 3D'">{{ is3d() ? '2D' : '3D' }}</button>
+  <div class="mii-stage">
+    <div class="mii-stage-header">
+      <h2>Vista previa</h2>
+      <button type="button" class="mii-view-toggle" (click)="toggleView()"
+              [attr.aria-label]="is3d() ? 'Ver en 2D' : 'Ver en 3D'">{{ is3d() ? '2D' : '3D' }}</button>
+    </div>
+    <div class="mii-preview" #previewHost aria-label="Vista previa de tu Mii"></div>
+    <div class="mii-rotate">
+      <label for="mii-rotation">Giro</label>
+      <input #rotationInput id="mii-rotation" type="range" min="-180" max="180" step="5"
+             [value]="rotation()" [disabled]="!is3d()" (input)="rotate(rotationInput.valueAsNumber)" />
+      <button type="button" class="mii-view-toggle" aria-label="Restablecer giro" title="Restablecer giro"
+              [disabled]="!is3d() || rotation() === 0" (click)="rotate(0)">
+        <i class="pi pi-refresh" aria-hidden="true"></i>
+      </button>
+    </div>
   </div>
 
-  <nav class="mii-categories" aria-label="Categorías">
-    @for (category of categories; track category.id) {
-      <button type="button" [class.active]="activeId() === category.id"
-              [attr.aria-pressed]="activeId() === category.id" (click)="openCategory(category)">
-        <i [class]="category.icon" aria-hidden="true"></i>
-        <span>{{ category.label }}</span>
-      </button>
-    }
-  </nav>
-
-  <div class="mii-panel">
-    <h3 class="mii-panel-title">{{ active().label }}</h3>
-
-    @if (active().extra === 'mole') {
-      <button type="button" class="mii-toggle" [class.on]="appearance().mole" [attr.aria-pressed]="appearance().mole"
-              (click)="toggleMole()">
-        Lunar: {{ appearance().mole ? 'sí' : 'no' }}
-      </button>
-    }
-
-    @if (active().extra === 'hairFlip') {
-      <button type="button" class="mii-toggle" [class.on]="appearance().hairFlip" [attr.aria-pressed]="appearance().hairFlip"
-              (click)="toggleHairFlip()">
-        Voltear peinado: {{ appearance().hairFlip ? 'sí' : 'no' }}
-      </button>
-    }
-
-    @if (active().extra === 'body') {
-      <label class="mii-slider">
-        <span>Altura</span>
-        <input type="range" min="0" max="1" step="0.05" [value]="appearance().height" (input)="setBody('height', $event)" />
-      </label>
-      <label class="mii-slider">
-        <span>Complexión</span>
-        <input type="range" min="0" max="1" step="0.05" [value]="appearance().weight" (input)="setBody('weight', $event)" />
-      </label>
-    }
-
-    @for (group of active().groups; track group.field) {
-      <h4 class="mii-group-title">{{ group.title }}</h4>
-      <div class="mii-grid">
-        @if (group.optional) {
-          <button type="button" class="mii-option none" [class.selected]="isSelected(group.field, null)"
-                  [attr.aria-pressed]="isSelected(group.field, null)" (click)="choose(group.field, null)">
-            Ninguno
+  @if (!editingCategory()) {
+    <section class="mii-workspace">
+      <h2>Personaliza tu Mii</h2>
+      <nav class="mii-categories" aria-label="Categorías de personalización">
+        @for (category of categories; track category.id) {
+          <button type="button" (click)="openCategory(category)">
+            <i [class]="category.icon" aria-hidden="true"></i>
+            {{ category.label }}
           </button>
         }
-        @for (id of group.options; track id; let i = $index) {
-          <button type="button" class="mii-option" [class.selected]="isSelected(group.field, id)"
-                  [attr.aria-pressed]="isSelected(group.field, id)" [attr.aria-label]="group.title + ' ' + (i + 1)"
-                  (click)="choose(group.field, id)">
-            @if (thumb(group, id); as src) {
-              <img [src]="src" alt="" loading="lazy" />
-            } @else {
-              {{ i + 1 }}
-            }
-          </button>
-        }
-      </div>
-    }
-
-    @for (adjust of active().adjust ?? []; track adjust.part) {
-      <div class="mii-group-header">
-        <h4 class="mii-group-title">{{ adjust.title }}</h4>
-        <button type="button" class="mii-link" (click)="resetAdjust(adjust.part)">Restablecer</button>
-      </div>
-      @for (slider of slidersOf(adjust.part); track slider) {
-        <label class="mii-adjust">
-          <span class="mii-adjust-name">{{ sliderLabels[slider][1] }}</span>
-          <span class="mii-adjust-end" aria-hidden="true">{{ sliderLabels[slider][0] }}</span>
-          <input type="range" min="0" max="1" step="0.02" [value]="adjustValue(adjust.part, slider)"
-                 [attr.aria-label]="adjust.title + ': ' + sliderLabels[slider][1]"
-                 (input)="setAdjust(adjust.part, slider, $event)" />
-          <span class="mii-adjust-end" aria-hidden="true">{{ sliderLabels[slider][2] }}</span>
-        </label>
+      </nav>
+    </section>
+  } @else {
+    <section class="mii-workspace" [attr.aria-label]="active().label">
+      <button type="button" class="mii-back" (click)="showCategories()">
+        <i class="pi pi-arrow-left" aria-hidden="true"></i> Categorías
+      </button>
+      <h2>{{ active().label }}</h2>
+      @if (sections().length > 1) {
+        <div class="mii-sections" role="group" aria-label="Opciones de esta categoría">
+          @for (item of sections(); track item.id) {
+            <button type="button" [attr.aria-pressed]="section() === item.id" (click)="openSection(item.id)">
+              {{ item.label }}
+            </button>
+          }
+        </div>
       }
-    }
 
-    @for (color of active().colors; track color.field) {
-      <h4 class="mii-group-title">{{ color.title }}</h4>
-      <div class="mii-palette">
-        @for (swatch of color.palette; track swatch) {
-          <button type="button" class="mii-swatch" [style.background]="swatch"
-                  [class.selected]="appearance().colors[color.field] === swatch"
-                  [attr.aria-label]="color.title + ' ' + swatch" (click)="setColor(color.field, swatch)"></button>
+      <div class="mii-panel">
+        @if (section() === 'parts') {
+          @if (active().extra === 'hairFlip') {
+            <button type="button" class="mii-toggle" [class.on]="appearance().hairFlip" [attr.aria-pressed]="appearance().hairFlip"
+                    (click)="toggleHairFlip()">
+              Voltear peinado: {{ appearance().hairFlip ? 'sí' : 'no' }}
+            </button>
+          }
+          @for (group of active().groups; track group.field) {
+            <h4 class="mii-group-title">{{ group.title }}</h4>
+            <div class="mii-grid">
+              @if (group.optional) {
+                <button type="button" class="mii-option none" [class.selected]="isSelected(group.field, null)"
+                        [attr.aria-pressed]="isSelected(group.field, null)" (click)="choose(group.field, null)">
+                  Ninguno
+                </button>
+              }
+              @for (id of group.options; track id; let i = $index) {
+                <button type="button" class="mii-option" [class.selected]="isSelected(group.field, id)"
+                        [attr.aria-pressed]="isSelected(group.field, id)" [attr.aria-label]="group.title + ' ' + (i + 1)"
+                        (click)="choose(group.field, id)">
+                  @if (thumb(group, id); as src) {
+                    <img [src]="src" alt="" loading="lazy" />
+                  } @else {
+                    {{ i + 1 }}
+                  }
+                </button>
+              }
+            </div>
+          }
+        } @else if (section() === 'color') {
+          @for (color of active().colors; track color.field) {
+            <h4 class="mii-group-title">{{ color.title }}</h4>
+            <div class="mii-palette">
+              @for (swatch of color.palette; track swatch) {
+                <button type="button" class="mii-swatch" [style.background]="swatch"
+                        [class.selected]="appearance().colors[color.field] === swatch"
+                        [attr.aria-label]="color.title + ' ' + swatch" [attr.aria-pressed]="appearance().colors[color.field] === swatch"
+                        (click)="setColor(color.field, swatch)"></button>
+              }
+            </div>
+          }
+        } @else {
+          @if (active().extra === 'mole') {
+            <button type="button" class="mii-toggle" [class.on]="appearance().mole" [attr.aria-pressed]="appearance().mole"
+                    (click)="toggleMole()">
+              Lunar: {{ appearance().mole ? 'sí' : 'no' }}
+            </button>
+          }
+
+          @if (active().extra === 'body') {
+            <label class="mii-slider">
+              <span>Altura</span>
+              <input type="range" min="0" max="1" step="0.05" [value]="appearance().height" (input)="setBody('height', $event)" />
+            </label>
+            <label class="mii-slider">
+              <span>Complexión</span>
+              <input type="range" min="0" max="1" step="0.05" [value]="appearance().weight" (input)="setBody('weight', $event)" />
+            </label>
+          }
+
+          @for (adjust of active().adjust ?? []; track adjust.part) {
+            <div class="mii-group-header">
+              <h4 class="mii-group-title">{{ adjust.title }}</h4>
+              <button type="button" class="mii-link" (click)="resetAdjust(adjust.part)">Restablecer</button>
+            </div>
+            @for (slider of slidersOf(adjust.part); track slider) {
+              <label class="mii-adjust">
+                <span class="mii-adjust-name">{{ sliderLabels[slider][1] }}</span>
+                <span class="mii-adjust-end" aria-hidden="true">{{ sliderLabels[slider][0] }}</span>
+                <input type="range" min="0" max="1" step="0.02" [value]="adjustValue(adjust.part, slider)"
+                       [attr.aria-label]="adjust.title + ': ' + sliderLabels[slider][1]"
+                       (input)="setAdjust(adjust.part, slider, $event)" />
+                <span class="mii-adjust-end" aria-hidden="true">{{ sliderLabels[slider][2] }}</span>
+              </label>
+            }
+          }
         }
       </div>
-    }
-  </div>
+    </section>
+  }
 
   <div class="mii-actions">
     @if (loadError()) {
@@ -116,7 +149,7 @@
     <p class="mii-hint">Tu Mii se usa al entrar al Mundo 3D. Por ahora se guarda solo en este navegador.</p>
     <button type="button" class="mii-secondary" [disabled]="saved()" (click)="reset()">Deshacer cambios</button>
     <button type="button" class="mii-primary" [disabled]="saved()" (click)="save()">
-      {{ saved() ? 'Guardado' : 'Listo' }}
+      {{ saved() ? 'Guardado' : 'Guardar Mii' }}
     </button>
   </div>
 </div>

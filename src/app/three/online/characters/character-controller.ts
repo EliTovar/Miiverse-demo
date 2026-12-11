@@ -134,6 +134,9 @@ private enabled = true;
   dispose() {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    this.mixer.stopAllAction();
+    this.socialBubble?.mesh.removeFromParent();
+    this.socialBubble?.dispose();
   }
 
   private onKeyDown = (e: KeyboardEvent) => {

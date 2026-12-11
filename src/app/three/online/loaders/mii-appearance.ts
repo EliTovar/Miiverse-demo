@@ -120,11 +120,34 @@ const BASE: MiiAppearance = {
   adjust: { nose: { scale: 0.85 } },
 };
 
-/** Los dos Mii de partida que se ofrecen al abrir el editor por primera vez. */
-export const BASE_MIIS: MiiAppearance[] = [
-  BASE,
-  // Mii base "femenino": misma ropa, pelo con flequillo de lado, cejas finas y ojos con pestaña.
-  { ...BASE, hair: 'hair-025', eyebrows: '27', eyes: '012' },
-];
-
 export const DEFAULT_APPEARANCE = BASE;
+
+const MASCULINE_START: MiiAppearance = {
+  ...BASE,
+  eyes: '002',
+  mouth: '005',
+  colors: { ...BASE.colors, mouth: '#322a26' },
+  adjust: {
+    eyebrows: { y: 0.45, rotate: 0.25, scale: 0.6 },
+    eyes: { y: 0.6, spacing: 0.55, scale: 0.8 },
+    nose: { y: 0.25, scale: 0.8 },
+    mouth: { y: 0.7, scale: 0.5, stretch: 0.15 },
+  },
+};
+
+const FEMININE_START: MiiAppearance = {
+  ...MASCULINE_START,
+  hair: 'hair-025',
+  eyebrows: '03',
+  eyes: '012',
+  top: 'coat-long',
+  adjust: {
+    ...MASCULINE_START.adjust,
+    eyebrows: { y: 0.2, spacing: 0.4, scale: 0.6 },
+    eyes: { y: 0.5, spacing: 0.45, scale: 0.8 },
+    nose: { y: 0.15, scale: 0.8 },
+  },
+};
+
+/** Plantillas nuevas del editor. La apariencia por defecto se conserva para datos guardados. */
+export const BASE_MIIS: readonly MiiAppearance[] = [MASCULINE_START, FEMININE_START];

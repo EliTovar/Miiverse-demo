@@ -8,6 +8,8 @@
 
 # Node
 /node_modules
+/tools/mii-creator/vendor/
+/tools/mii-creator/runtime/
 npm-debug.log
 yarn-error.log
 

@@ -10,6 +10,7 @@ const VIEWS = {
 const BODY_CENTER = new THREE.Vector3(0, 5, 0);
 
 const FOV = 30;
+const FACE_FRAME_ASPECT = 0.65;
 
 /** Libera la memoria de la GPU de un Mii que ya no se muestra (sus materiales y la textura de la cara). */
 function disposeMii(model: THREE.Object3D) {
@@ -33,6 +34,7 @@ export class MiiPreview {
   private perspective = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
   private flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   private mode: '2d' | '3d' = '3d';
+  private rotation = 0;
   private clock = new THREE.Clock();
   private mixer?: THREE.AnimationMixer;
   private model?: THREE.Object3D;
@@ -89,6 +91,10 @@ export class MiiPreview {
     this.mode = mode;
   }
 
+  setRotation(degrees: number) {
+    this.rotation = THREE.MathUtils.degToRad(degrees);
+  }
+
   dispose() {
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
@@ -111,7 +117,9 @@ export class MiiPreview {
     const goal = head ? head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 2.4, 0)) : BODY_CENTER;
     const t = Math.min(1, delta * 6);
     this.target.lerp(goal, t);
-    const position = this.target.clone().add(new THREE.Vector3(0, this.mode === '3d' ? 1 : 0, distance));
+    // Disminuye el acercamiento en paneles estrechos para que el peinado quepa en el cuadro.
+    const faceFit = lookAtHead ? Math.min(1, this.perspective.aspect / FACE_FRAME_ASPECT) : 1;
+    const position = this.target.clone().add(new THREE.Vector3(0, this.mode === '3d' ? 1 : 0, distance / faceFit));
     this.perspective.position.lerp(position, t);
     this.perspective.lookAt(this.target);
 
@@ -129,7 +137,7 @@ export class MiiPreview {
     const delta = this.clock.getDelta();
     const is3d = this.mode === '3d';
     this.mixer?.update(is3d ? delta : 0);
-    if (this.model) this.model.rotation.y = is3d ? Math.sin(this.clock.elapsedTime * 0.6) * 0.25 : 0;
+    if (this.model) this.model.rotation.y = is3d ? this.rotation : 0;
     this.moveCamera(delta);
     this.renderer.render(this.scene, is3d ? this.perspective : this.flat);
   };

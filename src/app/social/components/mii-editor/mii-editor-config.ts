@@ -81,8 +81,7 @@ const model = (folder: string): ThumbSource => ({ kind: 'model', folder });
 
 export const CATEGORIES: Category[] = [
   {
-    id: 'face', label: 'Cara', icon: 'pi pi-user', view: 'face', extra: 'mole',
-    adjust: [{ part: 'mole', title: 'Posición del lunar' }],
+    id: 'face', label: 'Cara', icon: 'pi pi-user', view: 'face',
     groups: [{ field: 'head', title: 'Forma de la cara', options: C.heads, thumbs: model('heads') }],
     colors: [{ field: 'skin', title: 'Color de piel', palette: SKIN_TONES }],
   },
@@ -129,6 +128,10 @@ export const CATEGORIES: Category[] = [
     adjust: [{ part: 'glasses', title: 'Posición' }],
     groups: [{ field: 'glasses', title: 'Lentes', options: C.glasses, optional: true, thumbs: model('glasses') }],
     colors: [{ field: 'glasses', title: 'Color de la montura', palette: PALETTE }],
+  },
+  {
+    id: 'mole', label: 'Lunar', icon: 'pi pi-circle-fill', view: 'face', extra: 'mole',
+    adjust: [{ part: 'mole', title: 'Posición del lunar' }], groups: [], colors: [],
   },
   { id: 'body', label: 'Cuerpo', icon: 'pi pi-arrows-v', view: 'body', extra: 'body', groups: [], colors: [] },
   {

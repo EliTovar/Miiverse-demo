@@ -4,6 +4,7 @@ import { Socket } from 'socket.io-client';
 import { CharacterController, AnimationName } from '../characters/character-controller';
 import { loadCharacter } from '../loaders/character-loader';
 import { loadSavedAppearance } from '../loaders/mii-appearance-storage';
+import { disposePlayableMii, loadPlayableMii, loadSavedPlayableMii, PlayableMii } from '../loaders/playable-mii';
 import { InputGate } from '../characters/InputGate';
 
 type ClientMode = 'spectator' | 'player';
@@ -14,12 +15,14 @@ interface NetworkPlayer {
   position: { x: number; y: number; z: number };
   rotation: { y: number };
   animation?: AnimationName;
+  avatar?: PlayableMii;
 }
 
 interface RemotePlayer {
   mesh: THREE.Group;
   controller: CharacterController;
   username: string;
+  avatarKey: string;
   targetPosition?: THREE.Vector3;
   targetRotationY?: number;
   targetAnimation?: AnimationName;
@@ -40,7 +43,9 @@ export class MultiplayerManager {
   private syncPromise: Promise<void>;
 
   private pendingUpdates = new Map<string, NetworkPlayer>();
-  private loadingRemotes = new Set<string>();
+  private loadingRemotes = new Map<string, symbol>();
+  private requestedAvatars = new Map<string, NetworkPlayer>();
+  private disposed = false;
   private lastSendTime = 0;
   private readonly SEND_INTERVAL = 33; // como máximo 30 envíos por segundo mientras el jugador se mueve
   /** Si el jugador está quieto, se envía igualmente cada segundo ("sigo aquí"), así el servidor guarda su última posición. */
@@ -82,6 +87,7 @@ export class MultiplayerManager {
           // Capturar posición inicial desde persistencia del servidor
           this.initialLocalPosition = new THREE.Vector3(p.position.x, p.position.y, p.position.z);
           this.initialLocalRotationY = p.rotation.y;
+          this.socket.emit('set-player-avatar', loadSavedPlayableMii() ?? null);
           return;
         }
         this.addRemotePlayer(p);
@@ -94,6 +100,8 @@ export class MultiplayerManager {
       if (this.mode === 'player' && player.id === this.socket.id) return;
       this.addRemotePlayer(player);
     });
+
+    this.socket.on('player-avatar-changed', (player: NetworkPlayer) => this.addRemotePlayer(player));
 
     this.socket.on('player-left', (id: string) => {
       if (id === this.socket.id) {
@@ -143,7 +151,12 @@ export class MultiplayerManager {
     console.log('🚀 Escena iniciada');
     try {
       // Tu Mii usa la apariencia guardada en el navegador (los demás jugadores aún ven el Mii por defecto).
-      const { model, animations } = await loadCharacter(loadSavedAppearance());
+      const avatar = loadSavedPlayableMii();
+      const { model, animations } = await loadPlayableMii(avatar) ?? await loadCharacter(loadSavedAppearance());
+      if (this.disposed || this.mode !== 'player') {
+        disposePlayableMii(model);
+        return;
+      }
 
       // 1. Aplicar posición inicial persistente ANTES de dar de alta al jugador
       if (this.initialLocalPosition) {
@@ -174,7 +187,9 @@ export class MultiplayerManager {
     console.log('☠️ CharacterController dispose', this);
     InputGate.enabled = false;
 
+    this.disposed = true;
     this.loadingRemotes.clear();
+    this.requestedAvatars.clear();
     this.pendingUpdates.clear();
 
     if (this.localController) {
@@ -185,17 +200,15 @@ export class MultiplayerManager {
 
     if (this.localPlayer) {
       this.scene.remove(this.localPlayer);
+      disposePlayableMii(this.localPlayer);
       this.localPlayer = undefined;
     }
 
-    this.remotePlayers.forEach((remote) => {
-      this.scene.remove(remote.mesh);
-      remote.controller.dispose?.();
-    });
-    this.remotePlayers.clear();
+    this.remotePlayers.forEach((_, id) => this.removeRemotePlayer(id));
 
     this.socket.off('current-players');
     this.socket.off('player-joined');
+    this.socket.off('player-avatar-changed');
     this.socket.off('player-left');
     this.socket.off('player-moved');
     this.socket.off('player-posted');
@@ -214,6 +227,7 @@ export class MultiplayerManager {
 
     if (this.localPlayer) {
       this.scene.remove(this.localPlayer);
+      disposePlayableMii(this.localPlayer);
       this.localPlayer = undefined;
     }
 
@@ -225,60 +239,58 @@ export class MultiplayerManager {
   ========================= */
 
   private async addRemotePlayer(player: NetworkPlayer) {
-    if (player.id == this.socket.id) return;
-    if (this.remotePlayers.has(player.id)) return;
-    if (this.loadingRemotes.has(player.id)) return;
+    if (this.disposed || player.id === this.socket.id) return;
+    const id = player.id;
+    this.requestedAvatars.set(id, player);
+    const avatarKey = JSON.stringify(player.avatar ?? null);
+    if (this.remotePlayers.get(id)?.avatarKey === avatarKey || this.loadingRemotes.has(id)) return;
 
-    this.loadingRemotes.add(player.id);
-
+    const request = Symbol();
+    this.loadingRemotes.set(id, request);
     try {
-      const { model, animations } = await loadCharacter();
-
-      if (this.remotePlayers.has(player.id)) {
-        this.loadingRemotes.delete(player.id);
+      const { model, animations } = await loadPlayableMii(player.avatar) ?? await loadCharacter();
+      const requested = this.requestedAvatars.get(id);
+      if (this.loadingRemotes.get(id) !== request || !requested || JSON.stringify(requested.avatar ?? null) !== avatarKey) {
+        disposePlayableMii(model);
         return;
       }
 
-      const latest = this.pendingUpdates.get(player.id) || player;
-      
-      model.position.set(
-        latest.position.x,
-        latest.position.y,
-        latest.position.z
-      );
-      if (typeof latest.rotation?.y === 'number') {
-        model.rotation.y = latest.rotation.y;
+      const previous = this.remotePlayers.get(id);
+      const latest = this.pendingUpdates.get(id) ?? requested;
+      model.position.set(latest.position.x, latest.position.y, latest.position.z);
+      model.rotation.y = latest.rotation?.y ?? 0;
+      if (previous) {
+        model.position.copy(previous.mesh.position);
+        model.rotation.copy(previous.mesh.rotation);
+        this.scene.remove(previous.mesh);
+        previous.controller.dispose();
+        disposePlayableMii(previous.mesh);
       }
-
       this.scene.add(model);
 
-      const controller = new CharacterController(
-        model,
-        animations,
-        null,
-        false
-      );
+      const controller = new CharacterController(model, animations, null, false);
+      const targetAnimation = previous?.targetAnimation ?? latest.animation;
+      if (targetAnimation) controller.play(targetAnimation);
 
-      if (latest.animation) {
-        controller.play(latest.animation);
-      }
-
-      this.remotePlayers.set(player.id, {
+      this.remotePlayers.set(id, {
         mesh: model,
         controller,
         username: latest.username,
-        targetPosition: model.position.clone(),
-        targetRotationY: model.rotation.y,
-        targetAnimation: latest.animation,
+        avatarKey,
+        targetPosition: previous?.targetPosition ?? model.position.clone(),
+        targetRotationY: previous?.targetRotationY ?? model.rotation.y,
+        targetAnimation,
       });
-
-      this.pendingUpdates.delete(player.id);
-
-    } catch (e) {
-      console.error('Error cargando remoto', e);
+      this.pendingUpdates.delete(id);
+    } catch (error) {
+      console.error('No se pudo cargar el personaje remoto.', error);
+    } finally {
+      if (this.loadingRemotes.get(id) === request) {
+        this.loadingRemotes.delete(id);
+        const next = this.requestedAvatars.get(id);
+        if (next && JSON.stringify(next.avatar ?? null) !== avatarKey) void this.addRemotePlayer(next);
+      }
     }
-
-    this.loadingRemotes.delete(player.id);
   }
 
   private updateRemotePlayer(data: NetworkPlayer) {
@@ -401,12 +413,15 @@ export class MultiplayerManager {
   ========================= */
 
   private removeRemotePlayer(id: string) {
+    this.requestedAvatars.delete(id);
+    this.loadingRemotes.delete(id);
+    this.pendingUpdates.delete(id);
     const remote = this.remotePlayers.get(id);
     if (!remote) return;
 
     this.scene.remove(remote.mesh);
     remote.controller.dispose?.();
+    disposePlayableMii(remote.mesh);
     this.remotePlayers.delete(id);
-    this.pendingUpdates.delete(id);
   }
 }
