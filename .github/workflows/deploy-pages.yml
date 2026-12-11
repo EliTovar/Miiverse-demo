@@ -1,0 +1,59 @@
+# Compila el frontend y lo publica en GitHub Pages.
+# Se ejecuta en cada push a `main` y también a mano (pestaña Actions → Run workflow).
+# Requisito único: Settings → Pages → Source: "GitHub Actions".
+#
+# Importante: solo se ejecuta `ng build`. No se usa `npm start` ni
+# `npm run mii:prepare`, así que el paquete de Mii Creator (recursos de
+# Nintendo) nunca se descarga ni se publica.
+name: Publicar en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Si llegan dos pushes seguidos, se publica solo el último.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # La página vive en https://<usuario>.github.io/<repositorio>/, por eso
+      # la base de las rutas es /<repositorio>/.
+      - run: npx ng build --configuration production --base-href "/${{ github.event.repository.name }}/"
+
+      # GitHub Pages no conoce las rutas de Angular (/social/mii…): al recargar
+      # respondería 404. Con una copia de index.html como 404.html, Angular
+      # arranca igual y muestra la ruta correcta.
+      - run: cp dist/miiverse-01/browser/index.html dist/miiverse-01/browser/404.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/miiverse-01/browser
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

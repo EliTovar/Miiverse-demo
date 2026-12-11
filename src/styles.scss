@@ -52,15 +52,15 @@ app-root {
    El número tras la URL es el punto que hace clic (punta del dedo / centro de la mano).
    Para un elemento clicable propio usa `cursor: var(--mv-cursor-hand)`. */
 :root {
-  --mv-cursor-default: url('/cursors/pointer.png') 12 3, auto;
-  --mv-cursor-hand: url('/cursors/hand-open.png') 16 12, pointer;
-  --mv-cursor-grab: url('/cursors/hand-closed.png') 16 18, grabbing;
+  --mv-cursor-default: url('../public/cursors/pointer.png') 12 3, auto;
+  --mv-cursor-hand: url('../public/cursors/hand-open.png') 16 12, pointer;
+  --mv-cursor-grab: url('../public/cursors/hand-closed.png') 16 18, grabbing;
 }
-@supports (cursor: image-set(url('/cursors/pointer.png') 1x) 0 0, auto) {
+@supports (cursor: image-set(url('../public/cursors/pointer.png') 1x) 0 0, auto) {
   :root {
-    --mv-cursor-default: image-set(url('/cursors/pointer.png') 1x, url('/cursors/pointer@2x.png') 2x) 12 3, auto;
-    --mv-cursor-hand: image-set(url('/cursors/hand-open.png') 1x, url('/cursors/hand-open@2x.png') 2x) 16 12, pointer;
-    --mv-cursor-grab: image-set(url('/cursors/hand-closed.png') 1x, url('/cursors/hand-closed@2x.png') 2x) 16 18, grabbing;
+    --mv-cursor-default: image-set(url('../public/cursors/pointer.png') 1x, url('../public/cursors/pointer@2x.png') 2x) 12 3, auto;
+    --mv-cursor-hand: image-set(url('../public/cursors/hand-open.png') 1x, url('../public/cursors/hand-open@2x.png') 2x) 16 12, pointer;
+    --mv-cursor-grab: image-set(url('../public/cursors/hand-closed.png') 1x, url('../public/cursors/hand-closed@2x.png') 2x) 16 18, grabbing;
   }
 }
 
