@@ -6,9 +6,9 @@ El editor forma parte de `Miiverse-demo-frontend` en la rama `desarrollo`. Se ej
 
 ## Arranque
 
-1. Si falta `vendor/`, extrae el contenido del [ZIP del commit d0fded9](https://github.com/AnonymousUser98/mii-creator/archive/d0fded9b77858c4ae1eca3aad4f808c365e33055.zip) en `tools/mii-creator/vendor/`. Deben existir `vendor/public/index.html`, `vendor/public/dist/main.js` y `vendor/public/FFLResHigh.dat`.
-2. Ejecuta `npm start` desde el frontend. `prestart` prepara los archivos automáticamente. Entra a **Mi Mii** con tu sesión habitual.
-3. Para compilar el frontend de desarrollo sin iniciarlo, ejecuta `npm run mii:prepare` y después `npm run build -- --configuration development`.
+1. Ejecuta `npm ci` y `npm start` desde el frontend. Si ya tienes el paquete en `tools/mii-creator/vendor/public/`, el arranque usa esa copia. En un clon nuevo, `prestart` descarga el commit fijado del repositorio original y prepara los recursos. Entra a **Mi Mii** con tu sesión habitual.
+2. Si necesitas instalar el paquete sin acceso a GitHub desde Git, extrae el contenido del [ZIP del commit d0fded9](https://github.com/AnonymousUser98/mii-creator/archive/d0fded9b77858c4ae1eca3aad4f808c365e33055.zip) en `tools/mii-creator/vendor/`. El directorio `vendor/public/` debe contener `index.html`, `FFLResHigh.dat` y el subdirectorio `dist/`.
+3. Para compilar el frontend de desarrollo sin iniciarlo, ejecuta `npm run mii:prepare` y después `npm run build -- --configuration development`. Configura PostgreSQL y el backend por separado con las variables del proyecto.
 
 ## Uso
 

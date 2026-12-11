@@ -1,12 +1,43 @@
-const { cpSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
-const SOURCE = path.join(__dirname, 'vendor', 'public');
+const VENDOR = path.join(__dirname, 'vendor');
+const SOURCE = path.join(VENDOR, 'public');
 const RUNTIME = path.join(__dirname, 'runtime');
-const requiredFiles = ['index.html', 'popup.html', 'dist/main.js', 'dist/worker.js', 'FFLResHigh.dat'];
+const UPSTREAM = 'https://github.com/AnonymousUser98/mii-creator.git';
+const REVISION = 'd0fded9b77858c4ae1eca3aad4f808c365e33055';
+const requiredFiles = ['index.html', 'popup.html', 'dist/main.js', 'dist/worker.js', 'dist/helper.js', 'dist/popup.js', 'FFLResHigh.dat'];
 
-if (!requiredFiles.every(file => existsSync(path.join(SOURCE, file)))) {
-  console.error('Falta el paquete local de Mii Creator. Consulta tools/mii-creator/README.md.');
+function hasPackage(directory) {
+  return requiredFiles.every(file => existsSync(path.join(directory, file)));
+}
+
+function downloadPackage() {
+  if (existsSync(SOURCE)) {
+    throw new Error('El paquete en vendor/public está incompleto.');
+  }
+
+  mkdirSync(VENDOR, { recursive: true });
+  const checkout = mkdtempSync(path.join(VENDOR, '.upstream-'));
+  try {
+    console.log('Descargando la versión fijada de Mii Creator…');
+    const git = (...args) => execFileSync('git', ['-C', checkout, ...args], { stdio: 'inherit' });
+    git('init', '--quiet');
+    git('fetch', '--quiet', '--depth=1', UPSTREAM, REVISION);
+    git('-c', 'core.autocrlf=false', 'checkout', '--quiet', '--detach', REVISION);
+    const downloaded = path.join(checkout, 'public');
+    if (!hasPackage(downloaded)) throw new Error('El repositorio de origen no contiene el paquete esperado.');
+    renameSync(downloaded, SOURCE);
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+  }
+}
+
+try {
+  if (!hasPackage(SOURCE)) downloadPackage();
+} catch (error) {
+  console.error(`${error.message} Consulta tools/mii-creator/README.md para instalar el paquete manualmente.`);
   process.exit(1);
 }
 
