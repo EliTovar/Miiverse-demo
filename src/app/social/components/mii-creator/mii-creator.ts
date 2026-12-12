@@ -44,7 +44,10 @@ export class MiiCreator {
         ? this.http.get<{ mii: unknown }>(this.endpoint)
         : this.http.put<{ mii: unknown }>(this.endpoint, mii);
       const response = await firstValueFrom(request.pipe(timeout(8000)));
-      if (this.auth.getToken() === this.session) reply(response);
+      if (this.auth.getToken() === this.session) {
+        if (type === 'miiverse:save-account-mii') this.auth.refreshMiiPortrait();
+        reply(response);
+      }
       else reply({ error: 'La sesión cambió. Vuelve a abrir Mi Mii.' });
     } catch (error) {
       const expired = error instanceof HttpErrorResponse && error.status === 401;

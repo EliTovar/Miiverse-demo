@@ -12,6 +12,12 @@ export class AuthStateService {
   private _role = signal<Role>('guest');
   private _username = signal<string | null>(null);
   private _userId = signal<number | null>(null);
+  private _miiPortraitRevision = signal(0);
+  readonly miiPortraitRevision = this._miiPortraitRevision.asReadonly();
+
+  refreshMiiPortrait() {
+    this._miiPortraitRevision.update(value => value + 1);
+  }
 
   role = computed(() => this._role());
   isGuest = computed(() => this._role() === 'guest');
@@ -41,17 +47,13 @@ export class AuthStateService {
   }
 
   logout() {
-  const socket = this.socketService.getSocket();
-
-  socket.emit('logout'); // avisamos al server
-
-  localStorage.clear();
-  this._role.set('guest');
-  this._username.set(null);
-  this._userId.set(null);
-
-  // ❌ NO reconectar
-}
+    this.socketService.disconnect();
+    localStorage.clear();
+    this._role.set('guest');
+    this._username.set(null);
+    this._userId.set(null);
+    this.socketService.connect(null);
+  }
 
 
   getToken(): string | null {

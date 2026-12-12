@@ -1,0 +1,40 @@
+:host {
+  position: absolute;
+  z-index: 1100;
+  width: 284px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  color: var(--mv-text, #34423f);
+}
+.player-menu {
+  padding: 12px;
+  border: 1px solid #cbd7d1;
+  border-radius: 16px;
+  background: rgba(250, 253, 251, .97);
+  box-shadow: 0 12px 32px #193b2840;
+}
+.player-menu-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.player-heading { min-width: 0; display: grid; gap: 1px; }
+.player-eyebrow { font-size: 10px; color: #598272; text-transform: uppercase; letter-spacing: .9px; font-weight: 800; }
+.player-heading strong { font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-close { flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px; background: #e8f0eb; border: 0; color: #496c5c; }
+.player-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.player-tile { min-width: 0; height: 116px; border-radius: 11px; border: 1px solid #d9e5dc; background: #edf5ef; }
+.category-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 7px; color: inherit; text-decoration: none; }
+a.category-tile:hover { border-color: #42a576; background: #e4f4e9; }
+.tile-icon { font-size: 31px; color: #81a497; }
+.tile-name { width: 100%; font-size: 12px; font-weight: 800; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.category-tile small { font-size: 10px; color: #658174; }
+.reserved-tile { background: #fff; border-color: #e5e9e5; }
+.player-actions { display: grid; gap: 7px; margin-top: 12px; }
+.player-action {
+  display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 9px 10px; width: 100%;
+  border: 1px solid #d6e1d8; border-radius: 9px; color: #2f5140; background: #fff;
+  font-size: 13px; font-weight: 800; text-decoration: none; text-align: left;
+}
+.player-action i { font-size: 19px; color: #289665; }
+.player-action .action-end { margin-left: auto; font-size: 15px; }
+.player-action small { margin-left: auto; font-size: 9px; color: #7a877e; }
+.player-action:hover:not(:disabled) { background: #eaf7ee; border-color: #6db58a; }
+.player-action:disabled { opacity: .65; cursor: not-allowed; }

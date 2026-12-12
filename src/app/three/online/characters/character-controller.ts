@@ -3,6 +3,7 @@ import { InputGate } from './InputGate';
 import { SocialBubble } from './SocialBubble';
 
 export type AnimationName = 'idle' | 'walk' | 'back' | 'jump';
+export const PLAYER_MAP_LIMIT = 40;
 
 interface KeyState {
   w: boolean;
@@ -10,6 +11,7 @@ interface KeyState {
   s: boolean;
   d: boolean;
   space: boolean;
+  shift: boolean;
 }
 
 export class CharacterController {
@@ -44,10 +46,48 @@ private enabled = true;
     s: false,
     d: false,
     space: false,
+    shift: false,
   };
 
   // persistent math objects to avoid GC pressure
   private tempVector = new THREE.Vector3();
+  private destination?: THREE.Vector3;
+  private keyboardEnabled = false;
+  private keyboardViewYaw?: number;
+  private readonly sprintMultiplier = 1.8;
+
+  /** En tercera persona las teclas se orientan a la cámara, no al cuerpo. */
+  setKeyboardViewYaw(yaw?: number): void {
+    if ((this.keyboardViewYaw === undefined) !== (yaw === undefined)) this.clearKeys();
+    this.keyboardViewYaw = yaw;
+  }
+
+  get isWalkingToDestination(): boolean {
+    return this.destination !== undefined;
+  }
+
+  setDestination(x: number, z: number): void {
+    if (!this.isLocal || !this.enabled || !InputGate.enabled || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    this.destination = new THREE.Vector3(
+      THREE.MathUtils.clamp(x, -PLAYER_MAP_LIMIT, PLAYER_MAP_LIMIT), 0,
+      THREE.MathUtils.clamp(z, -PLAYER_MAP_LIMIT, PLAYER_MAP_LIMIT),
+    );
+    this.clearKeys();
+  }
+
+  cancelDestination(): void {
+    this.destination = undefined;
+  }
+
+  setKeyboardEnabled(enabled: boolean): void {
+    if (this.keyboardEnabled === enabled) return;
+    this.keyboardEnabled = enabled;
+    if (!enabled) this.clearKeys();
+  }
+
+  private clearKeys = (): void => {
+    this.keys = { w: false, a: false, s: false, d: false, space: false, shift: false };
+  };
 
   constructor(
     personaje: THREE.Group,
@@ -117,35 +157,39 @@ private enabled = true;
   private initListeners() {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.clearKeys);
   }
 
   disable() {
     this.enabled = false;
-    this.keys = {
-      w: false,
-      a: false,
-      s: false,
-      d: false,
-      space: false,
-    };
+    this.clearKeys();
+    this.cancelDestination();
   }
 
 
   dispose() {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.clearKeys);
     this.mixer.stopAllAction();
     this.socialBubble?.mesh.removeFromParent();
     this.socialBubble?.dispose();
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (!InputGate.enabled) return;
+    if (!this.enabled || !InputGate.enabled || !this.keyboardEnabled) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (target instanceof HTMLElement && (target.matches('input, textarea, select, button') || target.isContentEditable)) return;
+    const key = e.key.toLowerCase();
+    if (!['w', 'a', 's', 'd', ' '].includes(key) && !(key === 'shift' && this.keyboardViewYaw !== undefined)) return;
+    e.preventDefault();
+    if (e.repeat && e.key === ' ') return;
+    this.cancelDestination();
     this.setKey(e.key, true);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    if(!InputGate.enabled) return;
     this.setKey(e.key, false);
   };
 
@@ -186,24 +230,61 @@ private enabled = true;
   update(delta: number) {
     this.mixer.update(delta);
     if (!this.enabled) return;       // ⬅️ CLAVE
-    if (!InputGate.enabled && this.isLocal) return; // ⛔ Solo bloquea local
-
-
     if (!this.isLocal) return;
+    if (!InputGate.enabled) {
+      this.clearKeys();
+      this.cancelDestination();
+    }
 
     // rotación
-    if (this.keys.a) {
+    if (this.keyboardViewYaw === undefined && this.keys.a) {
       this.personaje.rotation.y += this.rotationSpeed * delta;
     }
-    if (this.keys.d) {
+    if (this.keyboardViewYaw === undefined && this.keys.d) {
       this.personaje.rotation.y -= this.rotationSpeed * delta;
+    }
+
+    // Movimiento hacia un punto de la plaza, sin sobrepasar el destino.
+    let walkingToPoint = false;
+    if (this.destination) {
+      this.tempVector.subVectors(this.destination, this.personaje.position);
+      this.tempVector.y = 0;
+      const distance = this.tempVector.length();
+      if (distance <= 0.05) {
+        this.cancelDestination();
+      } else {
+        this.personaje.rotation.y = Math.atan2(this.tempVector.x, this.tempVector.z);
+        const step = Math.min(distance, this.speed * delta);
+        this.personaje.position.addScaledVector(this.tempVector, step / distance);
+        walkingToPoint = step > 0;
+        if (step === distance) this.cancelDestination();
+      }
+    }
+
+    let walkingWithCamera = false;
+    if (this.keyboardViewYaw !== undefined) {
+      const forward = Number(this.keys.w) - Number(this.keys.s);
+      const right = Number(this.keys.d) - Number(this.keys.a);
+      if (forward || right) {
+        const yaw = this.keyboardViewYaw;
+        this.tempVector.set(
+          right * Math.cos(yaw) - forward * Math.sin(yaw), 0,
+          -right * Math.sin(yaw) - forward * Math.cos(yaw),
+        ).normalize();
+        this.personaje.rotation.y = Math.atan2(this.tempVector.x, this.tempVector.z);
+        const speed = this.speed * (this.keys.shift ? this.sprintMultiplier : 1);
+        this.personaje.position.addScaledVector(this.tempVector, speed * delta);
+        walkingWithCamera = true;
+      }
     }
 
     // animaciones
     if (!this.isJumping) {
-      if (this.keys.w) this.play('walk');
-      else if (this.keys.s) this.play('back');
+      if (walkingWithCamera || walkingToPoint || (this.keyboardViewYaw === undefined && this.keys.w)) this.play('walk');
+      else if (this.keyboardViewYaw === undefined && this.keys.s) this.play('back');
       else this.play('idle');
+      // La animación existente de caminar se acelera sin añadir otro formato de red.
+      this.currentAction?.setEffectiveTimeScale(walkingWithCamera && this.keys.shift ? this.sprintMultiplier : 1);
     }
 
     // movimiento adelante / atrás
@@ -211,7 +292,7 @@ private enabled = true;
     if (this.keys.w) dir = 1;
     if (this.keys.s) dir = -1;
 
-    if (dir !== 0) {
+    if (this.keyboardViewYaw === undefined && dir !== 0) {
       this.tempVector.set(0, 0, 1);
       this.tempVector.applyQuaternion(this.personaje.quaternion);
       this.tempVector.y = 0;
@@ -224,7 +305,7 @@ private enabled = true;
     // -------------------------------------------------------------------------
     // 🧱 LÍMITES DEL MAPA (MUROS INVISIBLES)
     // -------------------------------------------------------------------------
-    const mapLimit = 40; // El suelo mide 80frenamos un poco antes
+    const mapLimit = PLAYER_MAP_LIMIT;
     this.personaje.position.x = Math.max(-mapLimit, Math.min(mapLimit, this.personaje.position.x));
     this.personaje.position.z = Math.max(-mapLimit, Math.min(mapLimit, this.personaje.position.z));
     // -------------------------------------------------------------------------
@@ -237,7 +318,7 @@ private enabled = true;
       if (this.personaje.position.y <= 0) {
         this.personaje.position.y = 0;
         this.isJumping = false;
-        this.play(this.keys.w ? 'walk' : 'idle');
+        this.play(this.keys.w || this.destination ? 'walk' : 'idle');
       }
     }
 

@@ -1,1 +1,11 @@
 <div class="scene-container" #canvasContainer></div>
+<div class="camera-menu" role="group" aria-label="Modo de cámara">
+  <div class="camera-options">
+    <button type="button" aria-label="Cámara libre" title="Cámara libre · WASD, Ctrl, Espacio, Shift · arrastra para mirar · rueda, pellizco o +/− para zoom" [class.active]="cameraMode() === 'free'" [attr.aria-pressed]="cameraMode() === 'free'" (click)="setCameraMode('free')"><i class="pi pi-camera" aria-hidden="true"></i></button>
+    <button type="button" aria-label="Seguir mi Mii" title="Seguir mi Mii · clic para caminar · WASD mueve la cámara (Shift más rápido) · Espacio la centra en tu Mii · arrastra para girar · rueda, pellizco o +/− para zoom" [class.active]="cameraMode() === 'follow'" [attr.aria-pressed]="cameraMode() === 'follow'" [disabled]="!hasPlayer()" (click)="setCameraMode('follow')"><i class="pi pi-user" aria-hidden="true"></i></button>
+    <button type="button" aria-label="Tercera persona" title="Tercera persona · WASD · Shift para correr · Espacio para saltar · arrastra para girar · rueda, pellizco o +/− para zoom" [class.active]="cameraMode() === 'third'" [attr.aria-pressed]="cameraMode() === 'third'" [disabled]="!hasPlayer()" (click)="setCameraMode('third')"><i class="pi pi-compass" aria-hidden="true"></i></button>
+  </div>
+</div>
+@if (playerMenu(); as menu) {
+  <app-player-context-menu [data]="menu" (closed)="closePlayerMenu()" />
+}

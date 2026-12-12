@@ -18,6 +18,8 @@ El editor forma parte de `Miiverse-demo-frontend` en la rama `desarrollo`. Se ej
 
 ## Mantenimiento
 
+- Al guardar se genera el retrato frontal de 128 × 128 con el renderizador del editor. El PNG se persiste junto a los rasgos de la cuenta y se usa como foto de perfil social. Los Miis anteriores necesitan guardarse de nuevo para obtener su retrato.
+
 - `prepare.cjs` conserva el paquete original y genera una copia local en `runtime/` con rutas relativas, una política que limita las conexiones a recursos del propio frontend y dos ajustes al bundle para inicializar el rostro y el audio. Las dos carpetas están ignoradas por Git. Angular copia `runtime/` al sitio en desarrollo y en producción. Para producción, el workflow de GitHub Pages ejecuta `npm run mii:prepare` antes de compilar.
 - El backend añade `users.mii` al arrancar. El editor accede a los datos con las rutas autenticadas `GET /users/me/mii` y `PUT /users/me/mii`. Socket.IO comparte los rasgos de renderizado con la plaza.
 - `creator-menu.js` conecta el flujo del editor con el guardado por cuenta. `creator-model.js` construye una copia animada para la plaza mediante un marco interno en el mismo frontend. El GLB se genera en cada navegador y permanece en memoria. Si un jugador no tiene Mii de Mii Creator, la plaza usa su Mii por piezas guardado en la cuenta o, si no tiene ninguno, el maniquí.

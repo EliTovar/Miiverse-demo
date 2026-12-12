@@ -13,14 +13,22 @@ const vertexShader = `
 const fragmentShader = `
   uniform sampler2D tex1;
   uniform sampler2D tex2;
+  uniform vec2 uvScale1;
+  uniform vec2 uvScale2;
   uniform float transition;
   uniform float uOpacity;
   uniform float emissiveIntensity;
   varying vec2 vUv;
 
+  // Rellena el rectángulo con un recorte centrado, sin deformar la imagen.
+  vec4 samplePoster(sampler2D tex, vec2 scale) {
+    vec2 uv = (vUv - 0.5) * scale + 0.5;
+    return texture2D(tex, uv);
+  }
+
   void main() {
-    vec4 color1 = texture2D(tex1, vUv);
-    vec4 color2 = texture2D(tex2, vUv);
+    vec4 color1 = samplePoster(tex1, uvScale1);
+    vec4 color2 = samplePoster(tex2, uvScale2);
     
     vec4 finalColor = mix(color1, color2, transition);
     
@@ -86,6 +94,8 @@ export class SteamBillboard {
       uniforms: {
         tex1: { value: this.blackTex },
         tex2: { value: this.blackTex },
+        uvScale1: { value: new THREE.Vector2(1, 1) },
+        uvScale2: { value: new THREE.Vector2(1, 1) },
         transition: { value: 1.0 },
         uOpacity: { value: 1.0 },
         emissiveIntensity: { value: 1.0 }
@@ -190,6 +200,7 @@ export class SteamBillboard {
         // Rotar texturas
         this.material.uniforms['tex1'].value = this.material.uniforms['tex2'].value;
         this.material.uniforms['tex2'].value = texture;
+        this.updateImageFit(imageBitmap.width, imageBitmap.height);
         this.transitionAlpha = 0; 
       },
       undefined,
@@ -199,10 +210,20 @@ export class SteamBillboard {
     );
   }
 
+  /** Cada textura conserva su propio encuadre durante la transición. */
+  private updateImageFit(imageWidth: number, imageHeight: number): void {
+    const panelAspect = this.width / this.height;
+    const imageAspect = imageWidth / imageHeight;
+    const previous: THREE.Vector2 = this.material.uniforms['uvScale1'].value;
+    const current: THREE.Vector2 = this.material.uniforms['uvScale2'].value;
+    previous.copy(current);
+    current.set(Math.min(1, panelAspect / imageAspect), Math.min(1, imageAspect / panelAspect));
+  }
+
   /** Muestra un texto en vez de imagen. `color`: rojo para errores, el del cartel para avisos. */
   public setErrorMessage(text: string, color = '#ff4444') {
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
+    canvas.width = Math.round(512 * this.width / this.height);
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -212,22 +233,22 @@ export class SteamBillboard {
     grad.addColorStop(0, '#ffffff');
     grad.addColorStop(1, '#eceff3');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // Franja de color arriba (rojo para errores, el del cartel para avisos)
     ctx.fillStyle = color;
-    ctx.fillRect(0, 0, 512, 24);
+    ctx.fillRect(0, 0, canvas.width, 24);
 
     // Texto
     ctx.fillStyle = color;
     ctx.font = '800 46px Nunito, Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 256, 246);
+    ctx.fillText(text, canvas.width / 2, 246);
 
     ctx.fillStyle = '#777777';
     ctx.font = '700 24px Nunito, Arial, sans-serif';
-    ctx.fillText('Reintentando en unos minutos...', 256, 310);
+    ctx.fillText('Reintentando en unos minutos...', canvas.width / 2, 310);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -243,6 +264,7 @@ export class SteamBillboard {
 
     this.material.uniforms['tex1'].value = this.material.uniforms['tex2'].value;
     this.material.uniforms['tex2'].value = texture;
+    this.updateImageFit(canvas.width, canvas.height);
     
     // Si la textura anterior era negra, mostramos el error instantáneamente
     if (this.material.uniforms['tex1'].value === this.blackTex) {

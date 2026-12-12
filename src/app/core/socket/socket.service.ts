@@ -7,19 +7,24 @@ import { API_CONFIG } from '../config/api.config';
 })
 export class SocketService {
   private socket?: Socket;
+  private token?: string;
 
-  connect(token?: string): void {
-    if (this.socket?.connected) return; 
-
+  connect(value: string | null | undefined = this.token): void {
+    const token = value ?? undefined;
     if (this.socket) {
-      console.log('🔄 Re-conectando socket existente...');
+      if (this.token !== token) {
+        this.socket.disconnect();
+        this.token = token;
+        this.socket.auth = token ? { token } : {};
+      }
       this.socket.connect();
       return;
     }
 
+    this.token = token;
     this.socket = io(API_CONFIG.SOCKET_URL, {
-      transports: ['websocket'],
-      auth: token ? { token } : undefined,
+      transports: ['polling', 'websocket'],
+      auth: token ? { token } : {},
     });
 
     this.socket.on('connect', () => {
@@ -54,18 +59,12 @@ export class SocketService {
   }
 
   authenticate(token: string): void {
-    if (!this.socket) {
-      this.connect(token);
-      return;
-    }
-    this.socket.emit('authenticate', { token });
+    this.connect(token);
   }
 
   disconnect(): void {
     if (!this.socket) return;
-    this.socket.emit('logout');
     this.socket.disconnect();
-    this.socket = undefined;
   }
   
 }

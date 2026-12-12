@@ -73,12 +73,29 @@ const playableMiiFields = [
   "shoesColor", "clothesType", "wigType", "eyeSclera",
 ];
 
+async function createProfilePortrait(mii) {
+  let timer;
+  try {
+    const { url } = await Promise.race([
+      getMiiIcon(mii, "profile", "face", 128, 0, false),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("No se pudo generar el retrato del Mii.")), 15000);
+      }),
+    ]);
+    return url;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function saveMiiverseMii(appearance) {
   const mii = new Mii(appearance);
   unsavedMii = appearance;
   try {
+    const portrait = await createProfilePortrait(mii);
     accountMii = await requestAccountMii("miiverse:save-account-mii", {
       editorData: appearance,
+      portrait,
       avatar: {
         studio: mii.exportHex("studioData"),
         parts: playableMiiFields.map(field => Number.isInteger(mii[field]) ? mii[field] : -1),

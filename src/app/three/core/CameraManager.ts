@@ -13,7 +13,10 @@ export class CameraManager {
     // -------------------------------------------------------------------------
     // Plaza de Wii U: cámara lejana y alta con un ángulo de visión estrecho (40°),
     // así los iconos de delante y de atrás se ven de tamaño parecido.
-    this.camera.position.set(0, 86, 122);
+    // Conserva la inclinación. En pantallas 4:3 se aleja un 25 % para
+    // mantener los carteles laterales dentro del encuadre.
+    const fit = THREE.MathUtils.clamp(1.67 / this.camera.aspect, 1, 1.25);
+    this.camera.position.set(0, 27 + 144 * fit, 6 + 208.8 * fit);
     // -------------------------------------------------------------------------
   }
 }

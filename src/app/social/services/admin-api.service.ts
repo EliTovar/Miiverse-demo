@@ -19,6 +19,7 @@ export interface AdminUser {
   username: string;
   email: string;
   role: Exclude<Role, 'guest'>;
+  keyboard_controls: boolean | null;
   created_at: string | null;
   posts_count: number;
   comments_count: number;
@@ -34,6 +35,18 @@ export interface AdminUser {
 export class AdminApiService {
   private readonly base = `${API_CONFIG.BASE_URL}/admin`;
   private http = inject(HttpClient);
+
+  getMovementPolicy(): Observable<{ globalEnabled: boolean; ownOverride: boolean | null }> {
+    return this.http.get<{ globalEnabled: boolean; ownOverride: boolean | null }>(`${this.base}/movement-controls`);
+  }
+
+  setGlobalMovement(enabled: boolean): Observable<{ globalEnabled: boolean }> {
+    return this.http.patch<{ globalEnabled: boolean }>(`${this.base}/movement-controls`, { enabled });
+  }
+
+  setUserMovement(id: number, override: boolean | null): Observable<{ id: number; keyboard_controls: boolean | null }> {
+    return this.http.patch<{ id: number; keyboard_controls: boolean | null }>(`${this.base}/users/${id}/movement-controls`, { override });
+  }
 
   getStats(): Observable<AdminStats> {
     return this.http.get<AdminStats>(`${this.base}/stats`);

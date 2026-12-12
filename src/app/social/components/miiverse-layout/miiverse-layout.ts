@@ -1,9 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, map, startWith } from 'rxjs';
+import { catchError, filter, map, of, startWith, switchMap } from 'rxjs';
 import { AuthStateService } from '../../../core/auth/auth-state.service';
 import { ComposerService } from '../../services/composer.service';
+import { API_CONFIG } from '../../../core/config/api.config';
+import { MANNEQUIN_AVATAR } from '../shared/mii-avatar/mii-avatar.pipe';
 
 /** Datos que cada ruta hija puede declarar en `data` para configurar el marco. */
 interface LayoutRouteData {
@@ -30,6 +33,17 @@ export class MiiverseLayout {
   auth = inject(AuthStateService);
   private router = inject(Router);
   private composer = inject(ComposerService);
+  private http = inject(HttpClient);
+  private portraitRequest = computed(() => ({ id: this.auth.userId(), revision: this.auth.miiPortraitRevision() }));
+  readonly portrait = toSignal(toObservable(this.portraitRequest).pipe(
+    switchMap(({ id }) => id
+      ? this.http.get<{ mii: { portrait?: string } | null }>(`${API_CONFIG.BASE_URL}/users/me/mii`).pipe(
+          map(({ mii }) => mii?.portrait ?? MANNEQUIN_AVATAR),
+          catchError(() => of(MANNEQUIN_AVATAR)),
+          startWith(MANNEQUIN_AVATAR),
+        )
+      : of(MANNEQUIN_AVATAR)),
+  ), { initialValue: MANNEQUIN_AVATAR });
 
   /** Datos de la ruta hija activa; se recalculan en cada navegación. */
   routeData = toSignal(

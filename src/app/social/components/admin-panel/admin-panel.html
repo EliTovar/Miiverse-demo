@@ -46,6 +46,26 @@
 
 <!-- ═══ USUARIOS ══════════════════════════════════════════════════════════ -->
 @if (tab() === 'users') {
+  <section class="mv-movement-policy">
+    <h3>Controles de movimiento del mundo 3D</h3>
+    @if (movementPolicy(); as policy) {
+      <label>
+        <input type="checkbox" [checked]="policy.globalEnabled" [disabled]="movementSaving()" (change)="setGlobalMovement($any($event.target).checked)" />
+        Habilitar WASD y espacio por defecto para todos
+      </label>
+      @if (auth.userId(); as myId) {
+        <label>Mi cuenta
+          <select [value]="movementValue(policy.ownOverride)" [disabled]="movementSaving()" (change)="setUserMovement(myId, $any($event.target).value)">
+            <option value="inherit">Heredar regla global</option>
+            <option value="allow">Habilitar teclado</option>
+            <option value="deny">Deshabilitar teclado</option>
+          </select>
+        </label>
+      }
+      <small>Los permisos individuales tienen prioridad sobre la regla general.</small>
+    }
+    @if (movementNotice()) { <p role="status">{{ movementNotice() }}</p> }
+  </section>
   <form class="mv-admin-search" role="search" (ngSubmit)="searchUsers()">
     <input name="q" type="search" [(ngModel)]="search"
            placeholder="Buscar por nombre o email" aria-label="Buscar usuarios" />
@@ -68,6 +88,7 @@
             <th scope="col" class="num">Posts</th>
             <th scope="col" class="num">Coment.</th>
             <th scope="col">Rol</th>
+            <th scope="col">WASD + espacio</th>
           </tr>
         </thead>
         <tbody>
@@ -97,10 +118,17 @@
                   <small class="mv-notice" [class.error]="notice()?.error">{{ notice()?.text }}</small>
                 }
               </td>
+              <td>
+                <select [value]="movementValue(user.keyboard_controls)" [disabled]="movementSaving()" [attr.aria-label]="'Permiso de teclado de ' + user.username" (change)="setUserMovement(user.id, $any($event.target).value)">
+                  <option value="inherit">Heredar</option>
+                  <option value="allow">Habilitar</option>
+                  <option value="deny">Deshabilitar</option>
+                </select>
+              </td>
             </tr>
           } @empty {
             @if (!loadingUsers()) {
-              <tr><td colspan="6" class="mv-status">No hay usuarios con esa búsqueda.</td></tr>
+              <tr><td colspan="7" class="mv-status">No hay usuarios con esa búsqueda.</td></tr>
             }
           }
         </tbody>

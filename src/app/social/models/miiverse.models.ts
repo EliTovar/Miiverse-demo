@@ -90,7 +90,7 @@ export interface MiiverseUserProfile {
   posts_count: number;
   yeahs_received: number;
   communities_count: number;
-  first_post_at: string;
+  first_post_at: string | null;
   posts: MiiversePost[];
 }
 

@@ -36,6 +36,7 @@ export class TopPlayersService {
             // Su dibujo más votado de la semana; si no tiene, su avatar (vía el
             // proxy del backend, igual que las demás imágenes de los billboards).
             image: backendUrl(player.top_drawing_url)
+                ?? (player.avatar_url?.startsWith('/') ? backendUrl(player.avatar_url) : null)
                 ?? `${API_CONFIG.BASE_URL}/games/proxy?url=${encodeURIComponent(player.avatar_url ?? '')}`,
         }));
     }

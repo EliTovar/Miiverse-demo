@@ -1,17 +1,22 @@
-import { Component, ElementRef, ViewChild, AfterViewInit, OnDestroy, NgZone, effect } from '@angular/core';
+import { Component, ElementRef, ViewChild, AfterViewInit, OnDestroy, NgZone, effect, signal } from '@angular/core';
 import * as THREE from 'three';
 import { Subscription } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { Socket } from 'socket.io-client';
+import { API_CONFIG } from '../../core/config/api.config';
 
 import { SceneManager } from '../core/SceneManager';
 import { RendererManager } from '../core/RendererManager';
 import { CameraManager } from '../core/CameraManager';
-import { CameraBoundaryManager } from '../controls/CameraBoundaryManager';
 import { LoopManager } from '../core/LoopManager';
 import { ResizeManager } from '../core/ResizeManager';
-import { OrbitControlManager } from '../controls/OrbitControlManager';
+import { CameraMode, OrbitControlManager } from '../controls/OrbitControlManager';
+import { PointClickMovement } from '../controls/PointClickMovement';
+import { PickablePlayer, PlayerContextPicker } from '../controls/PlayerContextPicker';
+import { PlayerContextMenu, PlayerMenuData } from './player-context-menu/player-context-menu';
 import { LightsManager } from '../lighting/LightsManager';
 import { DebugHud } from '../debug/DebugHud';
-import { WorldBillboards } from '../online/Games/managers/WorldBillboards';
+import { WorldBillboards, WORLD_PAN_LIMIT } from '../online/Games/managers/WorldBillboards';
 
 import { FloorManager } from '../environment/FloorManager';
 import { SocketService } from '../../core/socket/socket.service';
@@ -22,6 +27,7 @@ import { ComposerService } from '../../social/services/composer.service';
 @Component({
   selector: 'main-scenario',
   standalone: true,
+  imports: [PlayerContextMenu],
   templateUrl: './main-scenario.html',
   styleUrl: './main-scenario.css',
 })
@@ -38,81 +44,116 @@ export class MainScenario implements AfterViewInit, OnDestroy {
   private debugHud?: DebugHud;
   private resizeManager?: ResizeManager;
   private orbitControls?: OrbitControlManager;
+  private pointClick?: PointClickMovement;
+  private playerPicker?: PlayerContextPicker;
+  readonly playerMenu = signal<PlayerMenuData | null>(null);
+  private playerMenuRequest = 0;
+  readonly cameraMode = signal<CameraMode>('free');
+  readonly hasPlayer = signal(false);
+  readonly keyboardEnabled = signal(false);
+  private permissionSub?: Subscription;
+  private permissionSocket?: Socket;
   private postCreatedSub?: Subscription;
   /** true en cuanto Angular destruye el componente; las tareas asíncronas lo miran antes de crear nada. */
   private destroyed = false;
 
-  private unsubscribeMultiplayerLoop: (() => void) | null = null;
-
-  // Helper para esperar conexión
-  private waitForSocketConnection(): Promise<void> {
-    const socket = this.socketService.getSocket();
-
-    if (socket.connected) return Promise.resolve();
-
-    return new Promise((resolve) => {
-      // Timeout de seguridad: si en 3 segundos no conecta, procedemos igual
-      // para no bloquear la carga de la escena principal.
-      const timeout = setTimeout(() => {
-        console.warn('⚠️ Timeout esperando socket. La escena cargará en modo offline/espectador.');
-        resolve();
-      }, 3000);
-
-      socket.once('connect', () => {
-        clearTimeout(timeout);
-        console.log('🟢 Socket listo para multiplayer');
-        resolve();
-      })
-    })
+  private pickablePlayers(): PickablePlayer[] {
+    const players: PickablePlayer[] = [];
+    this.multiplayer?.remotePlayers.forEach((player, id) => {
+      players.push({ id, username: player.username, mesh: player.mesh });
+    });
+    const local = this.multiplayer?.localPlayer;
+    const username = this.auth.username();
+    const id = this.socketService.getSocket().id;
+    if (local && username && id) players.push({ id, username, mesh: local });
+    return players;
   }
 
-  private async setupMultiplayer() {
-    if (!this.loopManager || !this.sceneManager) return;
+  closePlayerMenu(): void {
+    if (!this.playerMenu()) return;
+    this.playerMenuRequest++;
+    this.ngZone.run(() => this.playerMenu.set(null));
+  }
 
-    // 🧹 Cleanup previous multiplayer loop
-    if (this.unsubscribeMultiplayerLoop) {
-      this.unsubscribeMultiplayerLoop();
-      this.unsubscribeMultiplayerLoop = null;
+  private openPlayerMenu(player: PickablePlayer, x: number, y: number): void {
+    const request = ++this.playerMenuRequest;
+    const { clientWidth, clientHeight } = this.container.nativeElement;
+    const position = {
+      x: Math.max(12, Math.min(x + 14, clientWidth - 296)),
+      y: Math.max(12, Math.min(y + 10, clientHeight - 310)),
+    };
+    const menu: PlayerMenuData = { playerId: player.id, username: player.username, ...position, status: 'loading' };
+    this.ngZone.run(() => this.playerMenu.set(menu));
+    const socket = this.socketService.getSocket();
+    if (!socket.connected) {
+      this.ngZone.run(() => this.playerMenu.set({ ...menu, status: 'error' }));
+      return;
     }
+    socket.timeout(3500).emit('get-player-context', { id: player.id }, (error: Error | null, result: unknown) => {
+      if (this.destroyed || request !== this.playerMenuRequest) return;
+      const info = result as { hasDrawing?: unknown; category?: unknown } | null;
+      const valid = !error && typeof info?.hasDrawing === 'boolean'
+        && (info.category === null || typeof info.category === 'string');
+      this.ngZone.run(() => this.playerMenu.set(valid
+        ? { ...menu, status: 'ready', hasDrawing: info.hasDrawing as boolean, category: info.category as string | null }
+        : { ...menu, status: 'error' }));
+    });
+  }
 
-    console.log('♻️ Recreating MultiplayerManager as', this.auth.isGuest() ? 'spectator' : 'player');
+  private refreshKeyboardPermission = (): void => {
+    this.permissionSub?.unsubscribe();
+    const userId = this.auth.userId();
+    this.keyboardEnabled.set(false);
+    if (!userId) return;
+    this.permissionSub = this.http.get<{ keyboardEnabled: boolean }>(
+      `${API_CONFIG.BASE_URL}/users/me/movement-controls`,
+    ).subscribe({
+      next: result => {
+        if (this.auth.userId() === userId) this.keyboardEnabled.set(result.keyboardEnabled === true);
+      },
+      error: () => this.keyboardEnabled.set(false),
+    });
+  };
 
-    // 🔥 ESPERAR SOCKET
-    await this.waitForSocketConnection();
-    // Si se salió de la plaza mientras se esperaba el socket, no crear nada.
-    if (this.destroyed) return;
+  setCameraMode(mode: CameraMode): void {
+    if (mode !== 'free' && !this.multiplayer?.localPlayer) return;
+    this.cameraMode.set(mode);
+    this.closePlayerMenu();
+    this.ngZone.runOutsideAngular(() => {
+      this.multiplayer?.localController?.cancelDestination();
+      // En la isométrica WASD desplaza la cámara; el Mii usa el teclado solo en tercera persona, sin permiso de admin.
+      this.multiplayer?.localController?.setKeyboardEnabled(mode === 'third');
+      this.orbitControls?.setMode(mode);
+      this.orbitControls?.update(0, this.multiplayer?.localPlayer);
+      this.multiplayer?.localController?.setKeyboardViewYaw(this.orbitControls?.movementYaw);
+    });
+    this.focusCameraCanvas();
+  }
 
+  private focusCameraCanvas(): void {
+    const canvas = this.rendererManager?.renderer.domElement;
+    if (canvas) canvas.focus({ preventScroll: true });
+  }
+
+  private setupMultiplayer(): void {
+    if (!this.loopManager || !this.sceneManager || this.destroyed) return;
     this.multiplayer = new MultiplayerManager(
       this.socketService.getSocket(),
       this.sceneManager.scene,
-      this.auth.isGuest() ? 'spectator' : 'player'
+      this.auth.isGuest() ? 'spectator' : 'player',
     );
-
-    if (!this.auth.isGuest()) {
-      await this.multiplayer.spawnLocalPlayer();
-      // Se salió de la plaza mientras cargaba el personaje: quitar su teclado y su malla.
-      if (this.destroyed) {
-        this.multiplayer.disposeLocalPlayer();
-        return;
-      }
-    }
-
-    this.unsubscribeMultiplayerLoop =
-      this.loopManager.addUpdateCallback((dt, time) => {
-        this.multiplayer?.update(dt);
-        this.multiplayer?.sendUpdates(time);
-      });
-
   }
 
   constructor(
     private socketService: SocketService,
     private auth: AuthStateService,
     private composerService: ComposerService,
-    private ngZone: NgZone
+    private ngZone: NgZone,
+    private http: HttpClient,
   ) {
     effect(() => {
       const role = this.auth.role();
+      this.refreshKeyboardPermission();
       if (!this.multiplayer) return;
 
       const mode = role === 'guest' ? 'spectator' : 'player';
@@ -123,12 +164,6 @@ export class MainScenario implements AfterViewInit, OnDestroy {
       // el personaje añade listeners de teclado que no tocan ninguna plantilla.
       this.ngZone.runOutsideAngular(() => {
         this.multiplayer?.setMode(mode);
-
-        if (mode === 'player') {
-          this.multiplayer?.spawnLocalPlayer();
-        } else {
-          this.multiplayer?.disposeLocalPlayer();
-        }
       });
     });
   }
@@ -137,6 +172,9 @@ export class MainScenario implements AfterViewInit, OnDestroy {
   container!: ElementRef<HTMLDivElement>;
 
   ngAfterViewInit(): void {
+    this.permissionSocket = this.socketService.getSocket();
+    this.permissionSocket.on('movement-controls-changed', this.refreshKeyboardPermission);
+    this.permissionSocket.on('connect', this.refreshKeyboardPermission);
     // La escena entera vive FUERA de la zona de Angular. Angular (zone.js) revisa
     // todos los componentes tras cada requestAnimationFrame, setInterval o evento;
     // el bucle 3D corre 60 veces por segundo y no cambia ninguna plantilla, así
@@ -181,29 +219,52 @@ export class MainScenario implements AfterViewInit, OnDestroy {
     ========================= */
 
     // 🔧 LÍMITE DE LA CÁMARA (Para no perderse en el vacío)
-    const boundaries = new CameraBoundaryManager(
-      this.cameraManager.camera,
-      500
-    );
-    this.loopManager.addUpdateCallback(() => boundaries.update());
-
     const orbitControls = new OrbitControlManager(
       this.cameraManager.camera,
-      this.rendererManager.renderer
+      this.rendererManager.renderer,
+      WORLD_PAN_LIMIT,
+      new THREE.Vector3(0, 27, 6),
     );
     this.orbitControls = orbitControls;
+    this.rendererManager.renderer.domElement.tabIndex = 0;
 
     // -------------------------------------------------------------------------
     // 🔧 PUNTO DE ENFOQUE INICIAL (Donde mira la cámara al empezar)
     // -------------------------------------------------------------------------
     // Centro de la plaza, para encuadrar el óvalo de iconos.
-    orbitControls.controls.target.set(0, 6, 6);
     // -------------------------------------------------------------------------
 
-    this.loopManager.addUpdateCallback(() => orbitControls.update());
+    this.loopManager.addUpdateCallback((dt, time) => {
+      this.multiplayer?.localController?.setKeyboardEnabled(this.cameraMode() === 'third');
+      this.multiplayer?.localController?.setKeyboardViewYaw(this.orbitControls?.movementYaw);
+      this.multiplayer?.update(dt);
+      this.multiplayer?.sendUpdates(time);
+      const hasPlayer = Boolean(this.multiplayer?.localPlayer);
+      if (hasPlayer !== this.hasPlayer()) this.ngZone.run(() => {
+        this.hasPlayer.set(hasPlayer);
+        if (!hasPlayer) this.setCameraMode('free');
+      });
+      orbitControls.update(dt, this.multiplayer?.localPlayer);
+      this.pointClick?.update();
+    });
+
+    this.pointClick = new PointClickMovement(
+      this.rendererManager.renderer.domElement,
+      this.cameraManager.camera,
+      this.sceneManager.scene,
+      () => this.cameraMode() === 'follow' ? this.multiplayer?.localController : undefined,
+    );
+    this.playerPicker = new PlayerContextPicker(
+      this.rendererManager.renderer.domElement,
+      this.cameraManager.camera,
+      this.sceneManager.scene,
+      () => this.pickablePlayers(),
+      (player, x, y) => this.openPlayerMenu(player, x, y),
+      () => this.closePlayerMenu(),
+    );
 
     // 🛠️ DEBUG HUD (Coordenadas en pantalla + FPS + Draggable)
-    const debugHud = new DebugHud(this.cameraManager.camera, orbitControls.controls.target);
+    const debugHud = new DebugHud(this.cameraManager.camera, orbitControls.target);
     this.debugHud = debugHud;
     this.loopManager.addUpdateCallback(() => debugHud.update());
 
@@ -243,7 +304,7 @@ export class MainScenario implements AfterViewInit, OnDestroy {
     billboards.init();
 
     // 🔥 Multijugador en paralelo (espera al socket y carga el personaje)
-    this.setupMultiplayer().catch((e) => console.error('❌ No se pudo iniciar el multijugador', e));
+    this.setupMultiplayer();
 
     this.loopManager.addUpdateCallback((dt, time) => {
       // Jugadores que un cartel puede tapar (local + remotos)
@@ -272,10 +333,9 @@ export class MainScenario implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     console.log('💀 MainScenario DESTROYED - Cleaning up...');
     this.destroyed = true;
-
-    if (this.unsubscribeMultiplayerLoop) {
-      this.unsubscribeMultiplayerLoop();
-    }
+    this.permissionSub?.unsubscribe();
+    this.permissionSocket?.off('movement-controls-changed', this.refreshKeyboardPermission);
+    this.permissionSocket?.off('connect', this.refreshKeyboardPermission);
 
     if (this.multiplayer) {
       this.multiplayer.dispose();
@@ -290,6 +350,8 @@ export class MainScenario implements AfterViewInit, OnDestroy {
     this.floorManager?.dispose();
     this.sceneManager?.dispose();
     this.resizeManager?.dispose();
+    this.pointClick?.dispose();
+    this.playerPicker?.dispose();
     this.orbitControls?.dispose();
     this.rendererManager?.dispose();
   }

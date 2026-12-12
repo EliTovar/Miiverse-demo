@@ -26,6 +26,53 @@ export class AdminPanel implements OnInit {
   auth = inject(AuthStateService);
 
   tab = signal<Tab>('summary');
+  movementPolicy = signal<{ globalEnabled: boolean; ownOverride: boolean | null } | null>(null);
+  movementSaving = signal(false);
+  movementNotice = signal('');
+
+  loadMovementPolicy() {
+    this.api.getMovementPolicy().subscribe({
+      next: policy => this.movementPolicy.set(policy),
+      error: () => this.movementNotice.set('No se pudieron consultar los permisos de movimiento.'),
+    });
+  }
+
+  setGlobalMovement(enabled: boolean) {
+    this.movementSaving.set(true);
+    this.movementNotice.set('');
+    this.api.setGlobalMovement(enabled).subscribe({
+      next: result => {
+        this.movementPolicy.update(policy => policy ? { ...policy, globalEnabled: result.globalEnabled } : policy);
+        this.movementNotice.set('Regla global guardada.');
+        this.movementSaving.set(false);
+      },
+      error: () => { this.movementNotice.set('No se pudo guardar la regla global.'); this.movementSaving.set(false); },
+    });
+  }
+
+  setUserMovement(id: number, value: string) {
+    const override = value === 'inherit' ? null : value === 'allow';
+    this.movementSaving.set(true);
+    this.movementNotice.set('');
+    this.api.setUserMovement(id, override).subscribe({
+      next: result => {
+        this.users.update(users => users.map(user => user.id === id ? { ...user, keyboard_controls: result.keyboard_controls } : user));
+        if (id === this.auth.userId()) this.movementPolicy.update(policy => policy ? { ...policy, ownOverride: result.keyboard_controls } : policy);
+        this.movementNotice.set('Permiso de teclado guardado.');
+        this.movementSaving.set(false);
+      },
+      error: () => {
+        this.movementNotice.set('No se pudo guardar el permiso.');
+        this.movementSaving.set(false);
+        this.loadMovementPolicy();
+        this.searchUsers();
+      },
+    });
+  }
+
+  movementValue(override: boolean | null): string {
+    return override === null || override === undefined ? 'inherit' : override ? 'allow' : 'deny';
+  }
 
   // ── Resumen ───────────────────────────────────────────────────────────────
   stats = signal<AdminStats | null>(null);
@@ -53,6 +100,7 @@ export class AdminPanel implements OnInit {
   showTab(tab: Tab) {
     this.tab.set(tab);
     if (tab === 'users' && !this.usersLoaded) this.searchUsers();
+    if (tab === 'users') this.loadMovementPolicy();
     if (tab === 'summary') this.loadStats();
   }
 

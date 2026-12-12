@@ -22,7 +22,7 @@ export class CameraBoundaryManager {
     // Esto evita que la cámara atraviese el suelo o vuele demasiado lejos.
     // -------------------------------------------------------------------------
     if (pos.y < 2) pos.y = 2;    // Altura mínima (suelo)
-    if (pos.y > 100) pos.y = 100; // Altura máxima (antes era 20)
+    if (pos.y > 220) pos.y = 220; // Permite encuadrar los carteles elevados.
     // -------------------------------------------------------------------------
   }
 }

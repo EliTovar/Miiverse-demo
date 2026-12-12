@@ -4,7 +4,6 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStateService, Role } from '../../../../core/auth/auth-state.service';
-import { SocketService } from '../../../../core/socket/socket.service';
 import { API_CONFIG } from '../../../../core/config/api.config';
 
 
@@ -23,7 +22,6 @@ export class LoginComponent {
   private http = inject(HttpClient);
   private auth = inject(AuthStateService);
   private router = inject(Router);
-  private socketService = inject(SocketService);
 
 
   email = '';
@@ -42,9 +40,6 @@ export class LoginComponent {
           const role = payload.role as Role;
 
           this.auth.login(res.access_token, role);
-
-          this.socketService.connect(); // Asegurar conexión
-          this.socketService.authenticate(res.access_token); // 🔥 Re-identificar jugador
 
           this.router.navigate([role === 'admin' ? '/social/admin' : '']);
         },

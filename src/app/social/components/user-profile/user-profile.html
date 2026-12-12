@@ -12,7 +12,11 @@
         <div class="mv-header-text">
           <h2>{{ user.username }}</h2>
           <p class="mv-header-meta">
-            <span><i class="pi pi-calendar"></i> Publica desde el {{ formatDate(user.first_post_at) }}</span>
+            @if (user.first_post_at; as firstPost) {
+              <span><i class="pi pi-calendar"></i> Publica desde el {{ formatDate(firstPost) }}</span>
+            } @else {
+              <span>Todavía no ha publicado nada.</span>
+            }
           </p>
         </div>
       </div>

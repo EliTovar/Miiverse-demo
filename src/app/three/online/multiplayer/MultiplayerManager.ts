@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Socket } from 'socket.io-client';
 import { CharacterController, AnimationName } from '../characters/character-controller';
-import { loadCharacter } from '../loaders/character-loader';
+import { loadCharacter, LoadedCharacter } from '../loaders/character-loader';
 import { loadSavedAppearance, parseAppearance } from '../loaders/mii-appearance-storage';
 import { disposePlayableMii, loadPlayableMii, PlayableMii } from '../loaders/playable-mii';
 import { InputGate } from '../characters/InputGate';
@@ -43,14 +43,8 @@ export class MultiplayerManager {
 
   localController?: CharacterController;
   localPlayer?: THREE.Group;
-  private initialLocalPosition?: THREE.Vector3;
-  private initialLocalRotationY?: number;
-  private localAvatar?: PlayableMii;
-  private localAppearance?: unknown;
-  private spawningLocal = false;
-
-  private resolveSync!: () => void;
-  private syncPromise: Promise<void>;
+  private confirmedPlayer?: NetworkPlayer;
+  private localRequest?: symbol;
 
   private pendingUpdates = new Map<string, NetworkPlayer>();
   private loadingRemotes = new Map<string, symbol>();
@@ -74,202 +68,130 @@ export class MultiplayerManager {
     this.scene = scene;
     this.mode = mode;
 
-    this.syncPromise = this.waitForPlayer();
-
     this.registerEvents();
-
-    this.socket.emit('request-current-players');
+    this.requestRoster();
   }
 
   /* =========================
      SOCKET EVENTS
   ========================= */
 
+  private requestRoster = (): void => {
+    if (!this.disposed && this.socket.connected) this.socket.emit('request-current-players');
+  };
+
+  private onDisconnect = (): void => {
+    this.disposeLocalPlayer();
+    for (const id of this.requestedAvatars.keys()) this.removeRemotePlayer(id);
+    for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
+    this.pendingUpdates.clear();
+  };
+
   private registerEvents() {
+    this.socket.on('connect', this.requestRoster);
+    this.socket.on('disconnect', this.onDisconnect);
     this.socket.on('current-players', (players: NetworkPlayer[]) => {
-      console.log('📡 Jugadores actuales recibidos:', players.length);
-      players.forEach((p) => {
-        if (this.mode === 'player' && p.id === this.socket.id) {
-          // Capturar posición inicial desde persistencia del servidor
-          this.initialLocalPosition = new THREE.Vector3(p.position.x, p.position.y, p.position.z);
-          this.initialLocalRotationY = p.rotation.y;
-          this.localAvatar = p.avatar;
-          this.localAppearance = p.appearance;
-          this.resolveSync();
-          return;
+      const active = new Set(players.map(player => player.id));
+      for (const id of this.requestedAvatars.keys()) if (!active.has(id)) this.removeRemotePlayer(id);
+      for (const player of players) {
+        if (player.id === this.socket.id) {
+          if (this.mode === 'player') {
+            this.confirmedPlayer = player;
+            void this.spawnLocalPlayer(player);
+          }
+        } else {
+          void this.addRemotePlayer(player);
+          this.updateRemotePlayer(player);
         }
-        this.addRemotePlayer(p);
-      });
-      if (this.mode === 'spectator') this.resolveSync();
+      }
     });
 
     this.socket.on('player-joined', (player: NetworkPlayer) => {
-      console.log('📡 Nuevo jugador unido:', player.username, player.id);
-      if (this.mode === 'player' && player.id === this.socket.id) return;
-      this.addRemotePlayer(player);
+      if (player.id !== this.socket.id) void this.addRemotePlayer(player);
     });
 
     this.socket.on('player-avatar-changed', (player: NetworkPlayer) => {
-      if (player.id === this.socket.id) {
-        this.localAvatar = player.avatar;
-        this.localAppearance = player.appearance;
-      } else void this.addRemotePlayer(player);
+      if (player.id === this.socket.id) this.confirmedPlayer = player;
+      else void this.addRemotePlayer(player);
     });
 
     this.socket.on('player-left', (id: string) => {
-      if (id === this.socket.id) {
-        console.log('🧹 Soy yo, eliminando jugador local');
-        this.disposeLocalPlayer();
-        return;
-      }
-      this.removeRemotePlayer(id);
+      if (id === this.socket.id) this.disposeLocalPlayer();
+      else this.removeRemotePlayer(id);
     });
 
     this.socket.on('player-moved', (data: NetworkPlayer) => {
-      if (data.id === this.socket.id) return;
-      this.updateRemotePlayer(data);
+      if (data.id !== this.socket.id) this.updateRemotePlayer(data);
     });
 
     this.socket.on('player-posted', (data: { id: string, drawing_url: string }) => {
-      console.log('📡 Jugador publicó dibujo:', data.id);
-      if (data.id === this.socket.id) return;
-      
-      const remote = this.remotePlayers.get(data.id);
-      if (remote) {
-        remote.controller.setSocialBubble(data.drawing_url);
-      }
-    });
-  }
-
-  private waitForPlayer() {
-    return new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, 3000);
-      this.resolveSync = () => {
-        clearTimeout(timer);
-        resolve();
-      };
+      if (data.id !== this.socket.id) this.remotePlayers.get(data.id)?.controller.setSocialBubble(data.drawing_url);
     });
   }
 
   setMode(mode: ClientMode) {
     if (this.mode === mode) return;
     this.mode = mode;
-    this.localAvatar = undefined;
-    this.localAppearance = undefined;
-    this.initialLocalPosition = undefined;
-    this.initialLocalRotationY = undefined;
-    this.resolveSync();
-    if (mode === 'player') {
-      this.syncPromise = this.waitForPlayer();
-      this.socket.emit('request-current-players');
-    }
+    this.disposeLocalPlayer();
+    this.requestRoster();
   }
 
-  /* =========================
-     LOCAL PLAYER
-  ========================= */
-
-  async spawnLocalPlayer() {
-    if (this.mode !== 'player') return;
-    if (this.localPlayer || this.localController || this.spawningLocal) {
-      console.warn('⚠️ Local player already spawned, skipping...');
-      return;
-    }
-
-    InputGate.enabled = true;
-    this.spawningLocal = true;
-
-    await this.syncPromise;
-
-    console.log('🚀 Escena iniciada');
+  /** No crea un personaje hasta que el servidor confirme su registro. */
+  private async spawnLocalPlayer(player: NetworkPlayer) {
+    if (this.mode !== 'player' || !this.socket.connected || player.id !== this.socket.id || this.localPlayer || this.localRequest) return;
+    const request = Symbol();
+    this.localRequest = request;
     try {
-      const { model, animations } = await loadPlayableMii(this.localAvatar)
-        ?? await loadCharacter(parseAppearance(this.localAppearance) ?? loadSavedAppearance());
-      if (this.disposed || this.mode !== 'player') {
+      const { model, animations } = await loadPlayableMii(player.avatar)
+        ?? await loadCharacter(parseAppearance(player.appearance) ?? loadSavedAppearance());
+      if (this.disposed || this.mode !== 'player' || this.localRequest !== request || !this.socket.connected || player.id !== this.socket.id) {
         disposePlayableMii(model);
         return;
       }
-
-      // 1. Aplicar posición inicial persistente ANTES de dar de alta al jugador
-      if (this.initialLocalPosition) {
-        model.position.copy(this.initialLocalPosition);
-      }
-      if (typeof this.initialLocalRotationY === 'number') {
-        model.rotation.y = this.initialLocalRotationY;
-      }
-
-      // 2. Añadir a la escena
+      const latest = this.confirmedPlayer ?? player;
+      model.position.set(latest.position.x, latest.position.y, latest.position.z);
+      model.rotation.y = latest.rotation?.y ?? 0;
       this.scene.add(model);
-
-      // 3. REGISTRAR EL PLAYER (solo ahora sendUpdates podrá verlo con su posición correcta)
       this.localPlayer = model;
-
-      this.localController = new CharacterController(
-        model,
-        animations,
-        document.body,
-        true
-      );
-    } catch (e) {
-      console.error('❌ No se pudo cargar el personaje', e);
+      InputGate.enabled = true;
+      this.localController = new CharacterController(model, animations, document.body, true);
+    } catch (error) {
+      console.error('No se pudo cargar el personaje local.', error);
     } finally {
-      this.spawningLocal = false;
+      if (this.localRequest === request) this.localRequest = undefined;
     }
   }
 
   dispose() {
-    console.log('☠️ CharacterController dispose', this);
-    InputGate.enabled = false;
-
     this.disposed = true;
-    this.loadingRemotes.clear();
-    this.requestedAvatars.clear();
-    this.pendingUpdates.clear();
-
-    if (this.localController) {
-      this.localController.disable();
-      this.localController.dispose(); // quita sus listeners de teclado de window
-      this.localController = undefined;
-    }
-
-    if (this.localPlayer) {
-      this.scene.remove(this.localPlayer);
-      disposePlayableMii(this.localPlayer);
-      this.localPlayer = undefined;
-    }
-
-    this.remotePlayers.forEach((_, id) => this.removeRemotePlayer(id));
-
+    this.onDisconnect();
     this.socket.off('current-players');
     this.socket.off('player-joined');
     this.socket.off('player-avatar-changed');
     this.socket.off('player-left');
     this.socket.off('player-moved');
     this.socket.off('player-posted');
-
+    this.socket.off('connect', this.requestRoster);
+    this.socket.off('disconnect', this.onDisconnect);
     this.mode = 'spectator';
-    this.localAvatar = undefined;
-    this.localAppearance = undefined;
-    this.initialLocalPosition = undefined;
-    this.initialLocalRotationY = undefined;
   }
 
-  public disposeLocalPlayer() {
+  private disposeLocalPlayer() {
     InputGate.enabled = false;
-
+    this.confirmedPlayer = undefined;
+    this.localRequest = undefined;
+    this.lastSent = undefined;
+    this.lastSendTime = 0;
     if (this.localController) {
       this.localController.disable();
       this.localController.dispose();
       this.localController = undefined;
     }
-
     if (this.localPlayer) {
       this.scene.remove(this.localPlayer);
       disposePlayableMii(this.localPlayer);
       this.localPlayer = undefined;
     }
-
-    this.mode = 'spectator';
   }
 
   /* =========================
@@ -285,43 +207,43 @@ export class MultiplayerManager {
 
     const request = Symbol();
     this.loadingRemotes.set(id, request);
+    const stillCurrent = () => this.loadingRemotes.get(id) === request
+      && this.requestedAvatars.has(id)
+      && lookKey(this.requestedAvatars.get(id)!) === avatarKey;
+
     try {
-      const { model, animations } = await loadPlayableMii(player.avatar)
-        ?? await loadCharacter(parseAppearance(player.appearance));
-      const requested = this.requestedAvatars.get(id);
-      if (this.loadingRemotes.get(id) !== request || !requested || lookKey(requested) !== avatarKey) {
-        disposePlayableMii(model);
+      const appearance = parseAppearance(player.appearance);
+      // Mostrar primero un maniquí mientras se genera el Mii personalizado.
+      if (!this.remotePlayers.has(id) && (player.avatar || appearance)) {
+        try {
+          const placeholder = await loadCharacter();
+          if (!stillCurrent()) { disposePlayableMii(placeholder.model); return; }
+          this.installRemote(player, placeholder, 'loading:' + avatarKey);
+        } catch (error) {
+          console.warn('No se pudo cargar el maniquí provisional.', error);
+        }
+      }
+
+      let loaded = await loadPlayableMii(player.avatar);
+      if (!stillCurrent()) {
+        if (loaded) disposePlayableMii(loaded.model);
         return;
       }
-
-      const previous = this.remotePlayers.get(id);
-      const latest = this.pendingUpdates.get(id) ?? requested;
-      model.position.set(latest.position.x, latest.position.y, latest.position.z);
-      model.rotation.y = latest.rotation?.y ?? 0;
-      if (previous) {
-        model.position.copy(previous.mesh.position);
-        model.rotation.copy(previous.mesh.rotation);
-        this.scene.remove(previous.mesh);
-        previous.controller.dispose();
-        disposePlayableMii(previous.mesh);
+      if (!loaded && appearance) loaded = await loadCharacter(appearance);
+      if (!loaded) {
+        const fallback = this.remotePlayers.get(id);
+        if (fallback?.avatarKey === 'loading:' + avatarKey) {
+          fallback.avatarKey = avatarKey;
+          return;
+        }
+        loaded = await loadCharacter();
       }
-      this.scene.add(model);
-
-      const controller = new CharacterController(model, animations, null, false);
-      const targetAnimation = previous?.targetAnimation ?? latest.animation;
-      if (targetAnimation) controller.play(targetAnimation);
-
-      this.remotePlayers.set(id, {
-        mesh: model,
-        controller,
-        username: latest.username,
-        avatarKey,
-        targetPosition: previous?.targetPosition ?? model.position.clone(),
-        targetRotationY: previous?.targetRotationY ?? model.rotation.y,
-        targetAnimation,
-      });
-      this.pendingUpdates.delete(id);
+      if (!stillCurrent()) { disposePlayableMii(loaded.model); return; }
+      this.installRemote(player, loaded, avatarKey);
     } catch (error) {
+      // Si falla el modelo personalizado, conservar el maniquí visible.
+      const fallback = this.remotePlayers.get(id);
+      if (fallback?.avatarKey === 'loading:' + avatarKey) fallback.avatarKey = avatarKey;
       console.error('No se pudo cargar el personaje remoto.', error);
     } finally {
       if (this.loadingRemotes.get(id) === request) {
@@ -330,6 +252,36 @@ export class MultiplayerManager {
         if (next && lookKey(next) !== avatarKey) void this.addRemotePlayer(next);
       }
     }
+  }
+
+  private installRemote(player: NetworkPlayer, loaded: LoadedCharacter, avatarKey: string): void {
+    const { model, animations } = loaded;
+    const id = player.id;
+    const previous = this.remotePlayers.get(id);
+    const latest = this.pendingUpdates.get(id) ?? this.requestedAvatars.get(id) ?? player;
+    model.position.set(latest.position.x, latest.position.y, latest.position.z);
+    model.rotation.y = latest.rotation?.y ?? 0;
+    if (previous) {
+      model.position.copy(previous.mesh.position);
+      model.rotation.copy(previous.mesh.rotation);
+      this.scene.remove(previous.mesh);
+      previous.controller.dispose();
+      disposePlayableMii(previous.mesh);
+    }
+    this.scene.add(model);
+    const controller = new CharacterController(model, animations, null, false);
+    const targetAnimation = previous?.targetAnimation ?? latest.animation;
+    if (targetAnimation) controller.play(targetAnimation);
+    this.remotePlayers.set(id, {
+      mesh: model,
+      controller,
+      username: player.username,
+      avatarKey,
+      targetPosition: previous?.targetPosition ?? model.position.clone(),
+      targetRotationY: previous?.targetRotationY ?? model.rotation.y,
+      targetAnimation,
+    });
+    this.pendingUpdates.delete(id);
   }
 
   private updateRemotePlayer(data: NetworkPlayer) {
@@ -416,7 +368,7 @@ export class MultiplayerManager {
   ========================= */
 
   sendUpdates(time: number) {
-    if (this.mode !== 'player') return;
+    if (this.mode !== 'player' || !this.socket.connected || this.confirmedPlayer?.id !== this.socket.id) return;
     if (!this.localController || !this.localPlayer) return;
 
     const elapsed = time - this.lastSendTime;

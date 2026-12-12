@@ -129,3 +129,22 @@
 .mv-tools span { display: flex; flex-direction: column; gap: 2px; }
 .mv-tools strong { font-size: 16px; }
 .mv-tools small { font-size: 13px; color: var(--mv-text-soft); }
+.mv-movement-policy {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--mv-border);
+  border-radius: 10px;
+  background: #f6faf8;
+  color: var(--mv-text);
+}
+.mv-movement-policy h3 { font-weight: 800; }
+.mv-movement-policy label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.mv-movement-policy select, .mv-user-table select {
+  border: 1px solid var(--mv-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--mv-text);
+  padding: 5px 8px;
+}

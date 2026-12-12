@@ -48,20 +48,13 @@ app-root {
 
 /* ── Cursores estilo Wii (jugador 1, azul) ───────────────────────
    "Vector Wii Pointers" de PrimmR (uso no comercial, se agradece el crédito).
-   PNG de 32 px en public/cursors/ (y @2x para pantallas de alta densidad).
+   PNG de 64 px en public/cursors/ (se reutilizan las variantes @2x).
    El número tras la URL es el punto que hace clic (punta del dedo / centro de la mano).
    Para un elemento clicable propio usa `cursor: var(--mv-cursor-hand)`. */
 :root {
-  --mv-cursor-default: url('../public/cursors/pointer.png') 12 3, auto;
-  --mv-cursor-hand: url('../public/cursors/hand-open.png') 16 12, pointer;
-  --mv-cursor-grab: url('../public/cursors/hand-closed.png') 16 18, grabbing;
-}
-@supports (cursor: image-set(url('../public/cursors/pointer.png') 1x) 0 0, auto) {
-  :root {
-    --mv-cursor-default: image-set(url('../public/cursors/pointer.png') 1x, url('../public/cursors/pointer@2x.png') 2x) 12 3, auto;
-    --mv-cursor-hand: image-set(url('../public/cursors/hand-open.png') 1x, url('../public/cursors/hand-open@2x.png') 2x) 16 12, pointer;
-    --mv-cursor-grab: image-set(url('../public/cursors/hand-closed.png') 1x, url('../public/cursors/hand-closed@2x.png') 2x) 16 18, grabbing;
-  }
+  --mv-cursor-default: url('../public/cursors/pointer@2x.png') 24 6, auto;
+  --mv-cursor-hand: url('../public/cursors/hand-open@2x.png') 32 24, pointer;
+  --mv-cursor-grab: url('../public/cursors/hand-closed@2x.png') 32 36, grabbing;
 }
 
 html { cursor: var(--mv-cursor-default); }

@@ -10,6 +10,22 @@ import { MangaService } from '../services/MangaService.service';
 import { PixivService } from '../services/PixivService.service';
 import { TopPlayersService } from '../services/TopPlayersService.service';
 
+const BILLBOARD_SIZE = { w: 37, h: 27, r: 3.0 };
+const BILLBOARD_HEIGHT = 48;
+const SPREAD_X = 2.55;
+const SPREAD_Z = 2;
+/** Límite del centro de vista: borde de los carteles más cinco unidades. */
+export const WORLD_PAN_LIMIT = {
+  x: 40 * SPREAD_X + BILLBOARD_SIZE.w * 0.58 + 5,
+  y: BILLBOARD_HEIGHT + BILLBOARD_SIZE.h / 2 + BILLBOARD_SIZE.w * 0.08 + 5,
+  z: 40 * SPREAD_Z + BILLBOARD_SIZE.w * 0.58 + 5,
+};
+
+/** Conserva el orden del óvalo original y amplía su separación. */
+function billboardPosition(x: number, z: number): BillboardConfig['position'] {
+  return { x: x * SPREAD_X, y: BILLBOARD_HEIGHT, z: z * SPREAD_Z };
+}
+
 /**
  * Los 8 carteles del mundo 3D: qué muestran y dónde están.
  * En óvalo alrededor del centro (las posiciones originales del proyecto),
@@ -32,8 +48,8 @@ function billboardConfigs(): BillboardConfig[] {
       subtitle: 'Top by Concurrent Players',
       icon: '🔥',
       color: '#66c0f4',
-      position: { x: -15, y: 18, z: -40 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(-15, -40),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => steamService.getTrendingGames(),
     },
     // 2. Cartel de Novedades (Recent) - Derecha
@@ -42,8 +58,8 @@ function billboardConfigs(): BillboardConfig[] {
       subtitle: 'Latest on Steam Store',
       icon: '✨',
       color: '#00ff88',
-      position: { x: 15, y: 18, z: -40 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(15, -40),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => steamService.getRecentGames(),
     },
     // 3. Top Discord Servers
@@ -53,8 +69,8 @@ function billboardConfigs(): BillboardConfig[] {
       authorPrefix: '',
       icon: '🚪',
       color: '#7289da', // Color Discord Blurple
-      position: { x: -40, y: 18, z: -20 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(-40, -20),
+      size: BILLBOARD_SIZE,
       fetchMethod: async () => {
         const bots = await discordService.getTopBots();
         // Mapear a la interfaz SteamGame para compatibilidad con el billboard
@@ -72,8 +88,8 @@ function billboardConfigs(): BillboardConfig[] {
       subtitle: 'Global Daily Charts',
       icon: '🎵',
       color: '#1DB954', // Spotify Green
-      position: { x: 15, y: 18, z: 40 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(15, 40),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => spotifyService.getTopSongs(),
     },
     // 5. Anime (AniList)
@@ -82,8 +98,8 @@ function billboardConfigs(): BillboardConfig[] {
       subtitle: 'Trending now on AniList',
       icon: '📺',
       color: '#ffc107',
-      position: { x: -40, y: 18, z: 20 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(-40, 20),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => animeService.getTopAnime(),
     },
     // 6. Manga (AniList)
@@ -92,8 +108,8 @@ function billboardConfigs(): BillboardConfig[] {
       subtitle: 'Trending now on AniList',
       icon: '📚',
       color: '#9c27b0',
-      position: { x: 40, y: 18, z: -20 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(40, -20),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => mangaService.getTopManga(),
     },
     // 7. Pixiv
@@ -102,8 +118,8 @@ function billboardConfigs(): BillboardConfig[] {
       subtitle: 'Top Daily Illustrations',
       icon: '🎨',
       color: '#0096fa',
-      position: { x: 40, y: 18, z: 20 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(40, 20),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => pixivService.getDailyRanking(),
     },
     // 8. Top 5 Players: usuarios con más Yeahs recibidos esta semana
@@ -114,8 +130,8 @@ function billboardConfigs(): BillboardConfig[] {
       emptyMessage: 'Aún sin Yeahs',
       icon: '👑',
       color: '#ff4444',
-      position: { x: -15, y: 18, z: 40 },
-      size: { w: 14, h: 14, r: 3.0 },
+      position: billboardPosition(-15, 40),
+      size: BILLBOARD_SIZE,
       fetchMethod: () => topPlayersService.getWeeklyTopPlayers(),
     },
   ];

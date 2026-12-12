@@ -1,9 +1,40 @@
 :host {
+  position: relative;
   display: block;
   flex: 1;
   min-height: 0;
   width: 100%;
 }
+
+.camera-menu {
+  position: absolute;
+  bottom: 18px;
+  left: 18px;
+  display: flex;
+  max-width: calc(100% - 36px);
+  padding: 6px;
+  border: 1px solid #d6dcde;
+  border-radius: 12px;
+  background: rgba(255,255,255,.95);
+  color: #3f4c49;
+  box-shadow: 0 4px 16px #0002;
+}
+.camera-options { display: flex; gap: 5px; flex-wrap: wrap; }
+.camera-options button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #d6dcde;
+  border-radius: 8px;
+  background: #f1f4f3;
+  color: #34423f;
+  font-weight: 700;
+}
+.camera-options button i { font-size: 21px; }
+.camera-options button.active { color: #fff; background: #26865a; border-color: #26865a; }
+.camera-options button:disabled { opacity: .5; cursor: not-allowed; }
 
 .scene-container {
   width: 100%;

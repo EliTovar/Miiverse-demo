@@ -18,7 +18,7 @@
           @if (auth.username(); as username) {
             <a class="mv-nav-item" [routerLink]="['/social/users', username]" routerLinkActive="active"
                [title]="'Mi perfil: ' + username">
-              <span class="mv-user-initial">{{ username.charAt(0).toUpperCase() }}</span>
+              <img class="mv-user-initial mv-user-portrait" [src]="portrait()" alt="" />
               <span>{{ username }}</span>
             </a>
           }

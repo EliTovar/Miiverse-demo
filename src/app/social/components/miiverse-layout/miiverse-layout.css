@@ -131,6 +131,8 @@
 
 .mv-nav-item.disabled { opacity: 0.45; cursor: not-allowed; }
 
+.mv-user-portrait { object-fit: cover; }
+
 .mv-user-initial {
   display: grid;
   place-items: center;
