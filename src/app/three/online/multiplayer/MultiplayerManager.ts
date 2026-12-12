@@ -4,7 +4,6 @@ import { Socket } from 'socket.io-client';
 import { CharacterController, AnimationName } from '../characters/character-controller';
 import { loadCharacter } from '../loaders/character-loader';
 import { loadSavedAppearance, parseAppearance } from '../loaders/mii-appearance-storage';
-import { isDevMode } from '@angular/core';
 import { disposePlayableMii, loadPlayableMii, PlayableMii } from '../loaders/playable-mii';
 import { InputGate } from '../characters/InputGate';
 
@@ -185,7 +184,7 @@ export class MultiplayerManager {
     console.log('🚀 Escena iniciada');
     try {
       const { model, animations } = await loadPlayableMii(this.localAvatar)
-        ?? await loadCharacter(isDevMode() ? null : parseAppearance(this.localAppearance) ?? loadSavedAppearance());
+        ?? await loadCharacter(parseAppearance(this.localAppearance) ?? loadSavedAppearance());
       if (this.disposed || this.mode !== 'player') {
         disposePlayableMii(model);
         return;

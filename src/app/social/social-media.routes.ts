@@ -1,5 +1,4 @@
 import { Routes } from '@angular/router';
-import { isDevMode } from '@angular/core';
 import { AuthGuard } from '../core/auth/auth.guard';
 import { AdminComponent } from './components/admin/admin-component/admin-component';
 import { IAAdministrator } from './components/admin/admin-component/IA-administrator/IA-administrator';
@@ -13,7 +12,6 @@ import { UserProfile } from './components/user-profile/user-profile';
 import { Search } from './components/search/search';
 import { Moderation } from './components/moderation/moderation';
 import { AdminPanel } from './components/admin-panel/admin-panel';
-import { MiiEditor } from './components/mii-editor/mii-editor';
 
 export const SOCIAL_MEDIA_ROUTES: Routes = [
   {
@@ -25,12 +23,10 @@ export const SOCIAL_MEDIA_ROUTES: Routes = [
       { path: 'search', component: Search, data: { title: 'Buscar' } },
       {
         path: 'mii',
-        canMatch: [() => isDevMode()],
         canActivate: [AuthGuard],
         loadComponent: () => import('./components/mii-creator/mii-creator').then(module => module.MiiCreator),
         data: { title: 'Mi Mii', wide: true },
       },
-      { path: 'mii', component: MiiEditor, canActivate: [AuthGuard], data: { title: 'Mi Mii', wide: true } },
       { path: 'mii/creator', redirectTo: 'mii', pathMatch: 'full' },
       {
         path: 'panel',

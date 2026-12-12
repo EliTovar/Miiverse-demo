@@ -29,6 +29,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "**/*",
+                "input": "tools/mii-creator/runtime",
+                "output": "mii-creator"
               }
             ],
             "styles": [
@@ -62,11 +67,7 @@
               ],
               "optimization": false,
               "extractLicenses": false,
-              "sourceMap": true,
-              "assets": [
-                { "glob": "**/*", "input": "public" },
-                { "glob": "**/*", "input": "tools/mii-creator/runtime", "output": "mii-creator" }
-              ]
+              "sourceMap": true
             }
           },
           "defaultConfiguration": "production"

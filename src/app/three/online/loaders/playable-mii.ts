@@ -1,4 +1,3 @@
-import { isDevMode } from '@angular/core';
 import { Box3, Group, Material, Mesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { LoadedCharacter } from './character-loader';
@@ -13,10 +12,6 @@ function isPlayableMii(value: unknown): value is PlayableMii {
   return typeof avatar?.studio === 'string' && /^[a-f0-9]{92}$/i.test(avatar.studio)
     && Array.isArray(avatar.parts) && avatar.parts.length === 9
     && avatar.parts.every(part => Number.isInteger(part) && part >= -1 && part <= 255);
-}
-
-function canRenderMii(): boolean {
-  return isDevMode();
 }
 
 const loader = new GLTFLoader();
@@ -71,7 +66,7 @@ function requestModel(avatar: PlayableMii): Promise<ArrayBuffer> {
 }
 
 export async function loadPlayableMii(avatar: unknown): Promise<LoadedCharacter | undefined> {
-  if (!canRenderMii() || !isPlayableMii(avatar)) return;
+  if (!isPlayableMii(avatar)) return;
 
   const key = JSON.stringify(avatar);
   let binary = models.get(key);
