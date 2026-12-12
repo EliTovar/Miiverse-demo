@@ -72,7 +72,11 @@ for (const file of ['dist/main.js', 'dist/worker.js', 'dist/helper.js', 'dist/po
     .replace('"/FFLResHigh.dat"', '"./FFLResHigh.dat"')
     // El sitio compilado es anterior a las comprobaciones al cargar el rostro y el audio.
     .replace('facelineColor: this.charModel.facelineColor,', 'facelineColor: this.charModel?.facelineColor ?? null,')
-    .replace('if (mm2.editGainNode === undefined)', 'if (!mm2.editGainNode || !mm2.mainGainNode)');
+    .replace('if (mm2.editGainNode === undefined)', 'if (!mm2.editGainNode || !mm2.mainGainNode)')
+    // GitHub Pages sirve FFLResHigh.dat comprimido: su Content-Length es el tamaño
+    // comprimido y no alcanza para los datos reales ("offset is out of bounds").
+    // Se ignora y se lee el archivo completo.
+    .replaceAll('const contentLength = resource.headers.get("Content-Length");', 'const contentLength = null;');
   if (file === 'dist/main.js') {
     const start = script.indexOf('async function Library(highlightMiiId) {');
     const end = script.indexOf('\nvar miiQRConversionWarning', start);
